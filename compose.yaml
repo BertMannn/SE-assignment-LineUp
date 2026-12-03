@@ -1,0 +1,55 @@
+services:
+  api:
+    build:
+      context: ./backend
+    environment:
+      - APP_ENV=${APP_ENV:-development}
+      - DATABASE_URL
+      - TEST_DATABASE_URL
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - "-c"
+        - >-
+          from urllib.request import urlopen;
+          response = urlopen('http://127.0.0.1:8000/health', timeout=2);
+          raise SystemExit(0 if response.status == 200 and response.read() == b'{"status":"ok"}' else 1)
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+    networks:
+      - backend
+
+  db:
+    image: postgres:18-trixie
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-lineup}
+      POSTGRES_USER: ${POSTGRES_USER:-lineup}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in your local Compose .env}
+    volumes:
+      - postgres_data:/var/lib/postgresql
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          PGPASSWORD="$${POSTGRES_PASSWORD}" PGCONNECT_TIMEOUT=2
+          psql --no-password --host=db --username="$${POSTGRES_USER}" --dbname="$${POSTGRES_DB}"
+          --set=ON_ERROR_STOP=1 --tuples-only --no-align --quiet --command='SELECT 1' > /dev/null
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 15s
+    networks:
+      - backend
+
+networks:
+  backend:
+    internal: true
+
+volumes:
+  postgres_data:

@@ -1,0 +1,17 @@
+# Include only the runtime dependency inputs and Python application sources.
+**
+!Dockerfile
+!requirements.in
+!constraints.txt
+!app/
+app/**
+!app/**/*.py
+
+# Exclude local files and dependencies even if nested under app/.
+**/.env*
+**/*.env*
+**/.venv*
+**/venv/
+**/__pycache__/
+**/.pytest_cache/
+**/node_modules/
