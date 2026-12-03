@@ -1,0 +1,49 @@
+# Proposed testing strategy
+
+Source: REQUIREMENTS.md (report version 15, Sections 4–5), ARCHITECTURE.md and exam template. Exact requirements and fit criteria remain authoritative. No tests have been executed or verified by this document.
+
+## Test levels
+
+- Unit: scheduling validation, enrollment eligibility, lifecycle transitions, simulated payment outcomes. Plan at least four tests on problematic parts and explain why those parts are problematic (the exam checklist says four; detailed section says three).
+- PostgreSQL integration: concurrent enrollment/publication, duplicate requests, transaction rollback, payment idempotency and compensation. Do not substitute SQLite for PostgreSQL concurrency verification.
+- API/functional: registration, authentication, role/venue authorization, publication, discovery, payment registration, enrollment, cancellation and status.
+- Non-functional: use the fit criteria below.
+- System: complete manager publication and player enrollment workflows, initial confirmation success/failure, late joins, cancellation/refunds and deadline closure.
+- UI/UAT: representative player and manager workflows, clear payment conditions, English interface and usability. Record real participant evidence; do not fabricate results.
+
+## Non-functional verification targets
+
+| ID | Priority | Verification target |
+|---|---|---|
+| NFR-01 | Should | After five failed login attempts for the same account-and-source combination within ten minutes, reject further attempts from that combination for fifteen minutes. |
+| NFR-02 | Should | At least 95% of 100 search/filter requests complete within two seconds with 100 activities and ten concurrent users. |
+| NFR-03 | Should | At least four of five representative first-time users find and enroll in an available activity within three minutes without assistance, using prepared accounts and payment methods. |
+| NFR-04 | Must | All stored passwords use salted hashing; all authentication requests use HTTPS. Inspect stored credentials and verify transport. Local HTTP alone does not satisfy this criterion. |
+| NFR-05 | Must | Database and source inspection confirm no raw card numbers or CVV are stored; only provider references and non-sensitive payment metadata are retained. |
+| NFR-06 | Must | Twenty simultaneous enrollment attempts compete for one remaining place: at most one succeeds and final count does not exceed capacity. |
+| NFR-07 | Must | Repeat the same payment operation ten times with the same idempotency key; at most one successful charge using the simulated provider. |
+| NFR-08 | Must | For every failed-enrollment test case, participant count and existing enrollment records remain unchanged. Resolve distinction between failed enrollment and accepted enrollment followed by failed payment. |
+| NFR-09 | Should | Registration, authentication, payment, discovery, filtering, enrollment and cancellation pass the same scenarios on one supported Android version and one supported iOS version. |
+| NFR-10 | Must | All navigation labels, form labels, validation messages and activity information field labels in defined workflows are in English. |
+| NFR-11 | Must | All defined authorization cases confirm players and unauthorized managers cannot create, update or access restricted management data for another venue. |
+| NFR-12 | Should | Replace one simulated provider with another test implementation without changing enrollment or confirmation logic; verify through automated integration tests. |
+| NFR-13 | Must | In all defined simulated payment-failure scenarios, no activity is confirmed unless required payments succeed; all successful payments from an unsuccessful initial confirmation attempt are marked reversed. |
+
+## Core functional scenarios (proposed test backlog)
+
+| Scenario | Requirements | Expected outcome |
+|---|---|---|
+| Publish valid activity; reject invalid limits, overlaps and schedule | FR-04,09–11,47–49 | Valid publication succeeds; invalid or unauthorized requests do not create activities. |
+| Discover and inspect available activities | FR-13–14,17 | Available activities and required details are returned; sport filtering works. |
+| Enroll below minimum | FR-18–21,28 | Eligible enrollment recorded, count updated, no premature charge. |
+| Reject invalid enrollment | FR-18–20,44,51 | Missing method, duplicate, full, expired or processing activity rejects enrollment. |
+| Reach minimum and collect successfully | FR-29–31,50–52 | Enter processing, block conflicting enrollment/cancellation, confirm after required payments succeed. |
+| Retry and fail initial confirmation | FR-37–39,45–46 | One additional attempt; remove failed enrollment, reopen place, reverse successful charges and return to pending when specified. |
+| Join confirmed activity | FR-41,37–39 | Collect on acceptance; apply retry/removal rules if payment fails. |
+| Cancel eligible paid enrollment | FR-21,24,40,42,52 | Request full refund, update count, retain confirmed status after permitted cancellation; reject ineligible cancellation. |
+| Enrollment deadline | FR-25–26,44 | Close enrollment automatically; cancel without successful confirmation; preserve confirmed activity. Resolve in-flight payment behavior before testing that race. |
+| View commitments and statuses | FR-23,30,32 | Player sees enrolled activities and correct confirmation/payment status. |
+
+## Evidence and traceability
+
+Record requirement ID, use case, test ID, setup, expected result, actual result, evidence and status. Mark not implemented/not tested explicitly. Use deterministic simulated payments, not real financial transactions. Record actual environment and workload for non-functional tests. The scenarios above are a starting backlog, not exhaustive coverage or test results.
