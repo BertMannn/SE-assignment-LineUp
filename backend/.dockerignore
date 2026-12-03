@@ -1,11 +1,22 @@
-# Include only the runtime dependency inputs and Python application sources.
+# Allow build inputs, application and migration files, and Python test files.
 **
 !Dockerfile
 !requirements.in
+!requirements-dev.in
 !constraints.txt
+!pytest.ini
+!alembic.ini
 !app/
 app/**
 !app/**/*.py
+!alembic/
+alembic/**
+!alembic/**/*.py
+!alembic/script.py.mako
+!alembic/versions/.gitkeep
+!tests/
+tests/**
+!tests/**/*.py
 
 # Exclude local files and dependencies even if nested under app/.
 **/.env*
