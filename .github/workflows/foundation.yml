@@ -1,0 +1,67 @@
+name: Foundation checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    name: Backend and PostgreSQL
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run isolated backend checks
+        run: bash .github/scripts/check-backend.sh
+
+  mobile:
+    name: Mobile and Expo
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+        working-directory: mobile
+    env:
+      EXPO_NO_TELEMETRY: '1'
+      EXPO_NO_DOTENV: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: mobile/.node-version
+          package-manager-cache: false
+      - name: Install pinned npm and locked dependencies
+        run: |
+          npm_version="$(node -p 'require("./package.json").engines.npm')"
+          npm install --global "npm@$npm_version"
+          npm ci --engine-strict
+          git diff --exit-code -- package-lock.json
+      - name: Check TypeScript
+        run: npm run typecheck
+      - name: Check Expo dependencies
+        run: node node_modules/expo/bin/cli install --check
+      - name: Run focused mobile tests
+        run: |
+          node --experimental-default-type=module <<'NODE'
+          import { run } from 'node:test';
+          import { tap } from 'node:test/reporters';
+
+          process.exitCode = 1;
+          const tests = run({ globPatterns: ['tests/*.test.mjs'] });
+          tests.on('test:summary', ({ file, success, counts }) => {
+            if (file !== undefined) return;
+            if (success && counts.passed > 0 && counts.skipped === 0 && counts.todo === 0) {
+              process.exitCode = 0;
+            }
+          });
+          tests.compose(tap).pipe(process.stdout);
+          NODE

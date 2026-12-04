@@ -1,0 +1,43 @@
+# Foundation checks
+
+The **Foundation checks** workflow runs for pull requests and pushes to `main`. Its independent backend and mobile jobs run on GitHub-hosted Ubuntu 24.04 runners with read-only repository access. Open the **Checks** tab of a pull request or select the run under **Actions → Foundation checks** to see which step failed.
+
+Hosted verification requires a GitHub Actions run from a fresh checkout. Local results verify the commands and workflow syntax.
+
+The workflow pins `actions/checkout` v7.0.1 and `actions/setup-node` v7.2.0 to their release commit SHAs. Both releases use the action runner's Node 24 runtime. Setup Node installs the project's Node 22.23.5 from `mobile/.node-version`, and the workflow installs npm 11.17.0 from the version declared in `mobile/package.json`. Dependency caching is disabled. [Checkout release](https://github.com/actions/checkout/releases/tag/v7.0.1) · [Setup Node release](https://github.com/actions/setup-node/releases/tag/v7.2.0) · [GitHub-hosted runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)
+
+## Reproduce the backend job
+
+From the repository root, use Bash with Docker Compose v2 and OpenSSL available. On Windows, use Git Bash with Docker Desktop running.
+
+```bash
+bash .github/scripts/check-backend.sh
+```
+
+The script builds the existing test image with Python 3.12.16 and the pinned backend dependencies. It starts PostgreSQL 18 in a unique Compose project with temporary storage, an internal network and no published ports. It generates a password and a database marker for each run, masks both on GitHub Actions, and bypasses the repository's local `.env`. The test fixture verifies the marker before preparing the database. The script tears down the isolated project and its test image after the checks.
+
+The full pytest suite runs with warnings treated as errors. A missing PostgreSQL test selection, skipped collection or skipped PostgreSQL test fails the job. The integration suite runs Alembic `upgrade head` on a verified fresh database and verifies that `btree_gist` is available. The current Alembic assertion reflects the intentionally empty revision graph and should be updated alongside the first product migration. See [Data access setup](DATA_ACCESS_SETUP.md) for database fixture details.
+
+## Reproduce the mobile job
+
+With the project's pinned Node.js and npm versions active, run these checks from the repository root in PowerShell.
+
+```powershell
+Set-Location mobile
+$env:CI = 'true'
+$env:EXPO_NO_TELEMETRY = '1'
+$env:EXPO_NO_DOTENV = '1'
+npm ci --engine-strict
+git diff --exit-code -- package-lock.json
+npm run typecheck
+node node_modules/expo/bin/cli install --check
+npm test
+```
+
+The mobile job checks the locked installation, TypeScript, Expo package compatibility and the focused tests. It uses the same test files as `npm test` and fails when the Node test summary reports no passing tests, skipped tests or TODO tests. When reproducing locally with `npm test`, check the printed totals as well as the process exit code. Physical-device execution and trusted HTTPS are verified manually using the [Expo HTTPS verification record](EXPO_HTTPS_VERIFICATION.md).
+
+## Mobile dependency audit
+
+The P2.08 review found three moderate npm entries on one dependency path, `expo@58.1.1 → @expo/fingerprint@0.22.0 → minimatch@10.2.6`. The two advisories are in `minimatch`. Version 11.0.1 fixes glob expansion amplification, and version 11.0.8 fixes incorrect escaping and includes both fixes. The Expo fingerprint package asks for `^10.2.6`, so 11.0.8 is outside its supported range. npm's proposed `expo@52.0.49` downgrade is outside LineUp's approved SDK 58 baseline. [Glob amplification advisory](https://github.com/advisories/GHSA-g3hv-75wg-m249) · [Escaping advisory](https://github.com/advisories/GHSA-c859-jr93-m5j4)
+
+The reviewed dependency path is for host-side fingerprinting. Its matchers use the default optimization level 1, below the level required for the amplification issue, and the fingerprint package has no `minimatch.escape()` call. LineUp's mobile code does not invoke fingerprinting. The review found no immediate exposure in the current Expo Go or CI checks and retained the approved lockfile.
