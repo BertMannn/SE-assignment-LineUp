@@ -59,11 +59,13 @@ $lineupOpenSsl = 'C:/Program Files/Git/usr/bin/openssl.exe'
 '' | & $lineupOpenSsl s_client -connect "${lineupLanIp}:8443" -servername $lineupTlsHost -CAfile $lineupCa -verify_return_error -verify_hostname wrong.lineup.example.invalid
 ```
 
-## Prepare the iPhone for P2.07
+## Prepare the iPhone for Expo Go
 
-1. Convert the exported public certificate for transfer if needed. Run `& $lineupOpenSsl x509 -in $lineupCa -outform DER -out infra/certs/lineup-local-ca.cer`. Transfer only that public `.cer` using a private method you control.
+1. Convert the exported public certificate for transfer if needed. Run `& $lineupOpenSsl x509 -in $lineupCa -outform DER -out infra/certs/lineup-local-ca.cer`. Transfer only that public `.cer` using a private method you control. Compare the SHA-256 of the transferred file against the host export before installation. [Fingerprint comparison](EXPO_HTTPS_VERIFICATION.md#controlled-iphone-check)
 2. On the iPhone used in P2.05 (iOS 27.2 and Expo Go 58.0.5), open the certificate. Open **Profile Downloaded** in Settings or select the downloaded profile under **Settings → General → VPN & Device Management**. Tap **Install** and follow the prompts. Then go to **Settings → General → About → Certificate Trust Settings** and enable full trust for the imported root.
-3. For P2.07, set `EXPO_PUBLIC_API_BASE_URL` in ignored `mobile/.env` to `https://<LOCAL_TLS_HOST>:8443`, using the exact address or hostname in the certificate. Reload LineUp as described in the [mobile setup guide](MOBILE_SETUP.md). Trusted Expo HTTPS still needs a device run. The planned Android fallback, if Expo Go cannot trust the local CA, is an Android development build with a debug-only CA trust configuration. [Apple certificate trust](https://support.apple.com/en-ie/102390) · [Android debug-only trust settings](https://developer.android.com/privacy-and-security/security-config#DebugOverrides)
+3. Set `EXPO_PUBLIC_API_BASE_URL` in ignored `mobile/.env` to `https://<LOCAL_TLS_HOST>:8443`, using the exact address or hostname in the certificate. Reload LineUp and check **Backend health**. The planned Android fallback, if Expo Go cannot trust the local CA, is an Android development build with a debug-only CA trust configuration. [Mobile setup](MOBILE_SETUP.md) · [Apple certificate trust](https://support.apple.com/en-ie/102390) · [Android debug-only trust settings](https://developer.android.com/privacy-and-security/security-config#DebugOverrides)
+
+P2.07 successfully verified trusted Expo HTTPS on a physical iPhone 17 on December 4, 2026. Expo Go also rejected the connection with full trust disabled. P2.09 reproduced trusted HTTPS from a fresh clone with its own local CA. [P2.07 device evidence](EXPO_HTTPS_VERIFICATION.md#expo-go-evidence)
 
 Full trust allows the iPhone to accept TLS certificates issued by that CA for other hostnames, including outside LineUp. Enable it only for the public root exported from your own development stack. When testing ends or the CA is replaced, turn off full trust for that root under **Settings → General → About → Certificate Trust Settings**. Then go to **Settings → General → VPN & Device Management**, select the LineUp development certificate profile you installed, and tap **Remove Profile** or **Delete Profile**. [Apple certificate trust](https://support.apple.com/en-ie/102390) · [Apple profile removal](https://support.apple.com/en-gb/guide/personal-safety/ips327569a75/web)
 
@@ -72,3 +74,23 @@ Full trust allows the iPhone to accept TLS certificates issued by that CA for ot
 If the Windows LAN address changes, update the TLS identity or DNS record, the bind IP if set, and the mobile origin as appropriate. Recreate Caddy with `docker compose up -d caddy`. Caddy issues and renews leaf certificates under the persisted CA. The client must use the exact certificate identity even when the proxy is reachable by another address. For startup issues, check `docker compose logs caddy`, verify the address still belongs to the Windows host, and check whether 8443 is already in use.
 
 `docker compose down` retains both the Caddy and PostgreSQL named volumes. Removing Caddy's `caddy_data` volume removes the stored CA identity, so the next start creates a root that must be exported and trusted again. Remove stale trust from test devices when retiring a root. Avoid `docker compose down --volumes` for ordinary shutdown because it also deletes PostgreSQL data. [Caddy certificate storage](https://caddyserver.com/docs/automatic-https#local-https)
+
+## P2.09 fresh-clone verification
+
+The project operator reproduced the setup from a fresh clone on December 4, 2026 at 05:31 CET. Device and software versions are carried forward from the verified P2.07 environment. The operator supplied a screenshot of the successful result, which was reviewed in the conversation.
+
+| Item | Recorded result |
+|---|---|
+| Fresh-clone baseline | Merged `main` at `03c63b9` |
+| Device and software | iPhone 17, iOS 27.2, Expo Go 58.0.5, Expo SDK 58 |
+| HTTPS origin | `https://192.168.0.205:8444` |
+| Metro session opened on the iPhone | `exp://192.168.0.205:8082` |
+| Exported public certificate | `lineup-p209-root.cer` |
+| DER SHA-256 | `F6B86BD7762CA53E431241389704FA645C4F9000F15ADF86A21FD53CBD50C7C8` |
+| Certificate transfer | The operator confirmed an exact fingerprint match before installation. |
+| TLS certificate validation | Remained enabled throughout the test. |
+| Expo Go result | **Backend is responding.** |
+
+The isolated Compose project used its own database and CA volumes. A temporary Compose override published Caddy on the Windows LAN IPv4 at TCP 8444 because the original stack already used 8443. The clone's `EXPO_PUBLIC_API_BASE_URL` selected that origin, and Metro ran with `--lan --port 8082` and the Windows LAN IPv4 as the advertised host. These settings applied only to the verification clone. The standard setup uses the HTTPS port and Metro command documented in the [developer runbook](../README.md).
+
+Before the device check, PostgreSQL and FastAPI reached healthy status, the host verified the issuer and LAN IP identity and received HTTP 200 with exactly `{"status":"ok"}`, and Metro served the iOS development bundle containing the verification origin. Android physical-device execution, live redirect behavior and device-side hostname mismatch remain unverified. Authentication-specific HTTPS verification remains for P3.04.

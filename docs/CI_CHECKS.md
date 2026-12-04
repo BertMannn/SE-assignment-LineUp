@@ -2,7 +2,7 @@
 
 The **Foundation checks** workflow runs for pull requests and pushes to `main`. Its independent backend and mobile jobs run on GitHub-hosted Ubuntu 24.04 runners with read-only repository access. Open the **Checks** tab of a pull request or select the run under **Actions → Foundation checks** to see which step failed.
 
-Hosted verification requires a GitHub Actions run from a fresh checkout. Local results verify the commands and workflow syntax.
+Hosted verification requires a GitHub Actions run from a fresh checkout. Local results verify the commands and workflow syntax. Both jobs passed on the P2.08 pull request and again after its merge into `main`. [PR run 47263521291](https://github.com/BertMannn/SE-assignment-LineUp/actions/runs/47263521291) · [Main run 47263669356](https://github.com/BertMannn/SE-assignment-LineUp/actions/runs/47263669356)
 
 The workflow pins `actions/checkout` v7.0.1 and `actions/setup-node` v7.2.0 to their release commit SHAs. Both releases use the action runner's Node 24 runtime. Setup Node installs the project's Node 22.23.5 from `mobile/.node-version`, and the workflow installs npm 11.17.0 from the version declared in `mobile/package.json`. Dependency caching is disabled. [Checkout release](https://github.com/actions/checkout/releases/tag/v7.0.1) · [Setup Node release](https://github.com/actions/setup-node/releases/tag/v7.2.0) · [GitHub-hosted runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)
 
