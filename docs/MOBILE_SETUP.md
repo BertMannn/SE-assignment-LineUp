@@ -22,3 +22,5 @@ Sign into the same Expo account in Expo Go on the iPhone. Connect the phone and 
 ## Physical-device evidence
 
 The project owner verified LineUp on a physical iPhone running iOS 27.2 and Expo Go 58.0.5, connected over Metro LAN to the Windows development host. LineUp opened to **Discover**, both tabs worked, missing configuration displayed the expected message, and an unreachable HTTPS origin displayed **Unable to reach the backend over HTTPS.** **Retry** worked without crashing. The owner captured three screenshots. Trusted backend HTTPS and Android physical-device execution remain pending.
+
+Use the [local HTTPS guide](LOCAL_HTTPS.md) to prepare the iPhone and set its API origin for P2.07.

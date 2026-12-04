@@ -1,0 +1,15 @@
+{
+	admin off
+	auto_https disable_redirects
+	default_sni {$LOCAL_TLS_HOST}
+	skip_install_trust
+
+	servers {
+		protocols h1 h2
+	}
+}
+
+https://{$LOCAL_TLS_HOST} {
+	tls internal
+	reverse_proxy api:8000
+}
