@@ -1,5 +1,6 @@
 from fastapi import APIRouter
 
+from .activity import publish_activity
 from .authentication import login, me, register
 from .errors import ErrorResponse, VersionedRoute
 from .venue import me_venue
@@ -21,3 +22,15 @@ router.post(
 )(login)
 router.get("/me", responses={401: {"model": ErrorResponse}})(me)
 router.get("/me/venue", responses={401: {"model": ErrorResponse}, 403: {"model": ErrorResponse}})(me_venue)
+router.post(
+    "/activities", status_code=201,
+    responses={
+        400: {"model": ErrorResponse},
+        401: {
+            "model": ErrorResponse,
+            "headers": {"WWW-Authenticate": {"schema": {"type": "string"}}},
+        },
+        403: {"model": ErrorResponse}, 404: {"model": ErrorResponse},
+        409: {"model": ErrorResponse}, 422: {"model": ErrorResponse},
+    },
+)(publish_activity)

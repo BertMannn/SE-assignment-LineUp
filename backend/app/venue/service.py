@@ -5,7 +5,7 @@ from uuid import UUID
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.data_access.models import Court, Venue
-from app.data_access.venues import find_account_facilities
+from app.data_access.venues import find_account_facilities, lock_account_authority
 
 
 class VenueAccountNotFound(LookupError):
@@ -61,10 +61,28 @@ def _authorized_facilities(
 
 def resolve_authorized_court(session: Session, account_id: UUID, court_id: UUID) -> Court:
     """Check current authority inside the caller's transaction without taking locks."""
-    _, courts = _authorized_facilities(session, account_id, court_id=court_id)
+    _, court = _authorized_facility(session, account_id, court_id)
+    return court
+
+
+def _authorized_facility(session: Session, account_id: UUID, court_id: UUID) -> tuple[Venue, Court]:
+    venue, courts = _authorized_facilities(session, account_id, court_id=court_id)
     if not courts:
         raise CourtNotFound("Court not found")
-    return courts[0]
+    return venue, courts[0]
+
+
+def authorize_publication(
+    session: Session, account_id: UUID, court_id: UUID,
+) -> tuple[VenueSummary, CourtSummary]:
+    """Check current authority after the caller has attempted to lock the court."""
+    if not lock_account_authority(session, account_id):
+        raise VenueAccountNotFound
+    venue, court = _authorized_facility(session, account_id, court_id)
+    return (
+        VenueSummary(venue.id, venue.name, venue.location),
+        CourtSummary(court.id, court.label, cast(Literal["court", "field"], court.kind)),
+    )
 
 
 class VenueAccess:

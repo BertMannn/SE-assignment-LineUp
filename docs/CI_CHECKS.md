@@ -20,6 +20,8 @@ The full pytest suite runs with warnings treated as errors. A missing PostgreSQL
 
 Final local P4.01 verification passed 311 backend tests, including 144 PostgreSQL cases, with zero skips. The P3.04 baseline passed 175 backend tests, including 103 PostgreSQL cases. The frozen mobile install, TypeScript, Expo compatibility and all 38 mobile tests also passed.
 
+Final local P4.02 verification passed 397 backend tests, including 218 PostgreSQL cases, with zero skips. The publication tests cover the HTTP contract, current venue authority, court-first and UUID-ordered locking, concurrent requests, partial expiry, atomic rollback, and retries. The frozen mobile install, TypeScript, Expo compatibility and all 38 mobile tests passed again. [Publication setup](DATA_ACCESS_SETUP.md#publish-an-activity)
+
 ## Reproduce the mobile job
 
 With the project's pinned Node.js and npm versions active, run these checks from the repository root in PowerShell.
