@@ -5,7 +5,7 @@ from sqlalchemy import Engine, event
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.config import Settings
-from app.data_access.database import DatabaseConnectionError, create_database_engine
+from .database import DatabaseConnectionError, create_database_engine
 
 
 class UnsafeTestDatabase(RuntimeError):

@@ -65,7 +65,15 @@ docker compose ps
 docker compose exec -T api python -m alembic -c alembic.ini upgrade head
 ```
 
-Check that `db` and `api` are healthy, `caddy` is running and only Caddy has a published port. Alembic uses the development `DATABASE_URL` inside the API container. The revision graph is currently empty. This command verifies the migration environment on PostgreSQL. [Data access and migrations](docs/DATA_ACCESS_SETUP.md#run-migrations-explicitly)
+Check that `db` and `api` are healthy, `caddy` is running and only Caddy has a published port. Alembic uses the development `DATABASE_URL` inside the API container. The initial revision, `0001_identity_venue`, creates `venues`, `users` and `courts`. [Data access and migrations](docs/DATA_ACCESS_SETUP.md#run-migrations-explicitly)
+
+To provision the two fictional venues, their courts and one manager per venue, run the following command and enter a locally chosen 15–128 character password at each hidden prompt.
+
+```powershell
+docker compose exec api python -m app.provision_demo
+```
+
+Rerunning the command preserves existing manager passwords and venue assignments. [Provisioning behavior](docs/DATA_ACCESS_SETUP.md#provision-demonstration-data)
 
 ## 3. Verify and trust local HTTPS
 
