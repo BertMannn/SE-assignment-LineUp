@@ -1,7 +1,11 @@
+from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import CheckConstraint, ForeignKey, Index, Integer, Text, UniqueConstraint, text
-from sqlalchemy.dialects.postgresql import ARRAY
+from sqlalchemy import (
+    BigInteger, CheckConstraint, DateTime, ForeignKey, Index, Integer, Text, UniqueConstraint,
+    func, text,
+)
+from sqlalchemy.dialects.postgresql import ARRAY, ExcludeConstraint
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column
 
 from .database import metadata
@@ -83,3 +87,54 @@ class Court(Base):
     kind: Mapped[str] = mapped_column(Text)
     sport_type: Mapped[str | None] = mapped_column(Text)
     participant_capacity: Mapped[int | None] = mapped_column(Integer)
+
+
+class Activity(Base):
+    __tablename__ = "activities"
+
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    court_id: Mapped[UUID] = mapped_column(
+        ForeignKey("courts.id", name="fk_activities_court", ondelete="RESTRICT")
+    )
+    sport: Mapped[str] = mapped_column(Text)
+    starts_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    ends_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    enrollment_deadline_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    cancellation_deadline_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    minimum_participants: Mapped[int] = mapped_column(Integer)
+    maximum_participants: Mapped[int] = mapped_column(Integer)
+    price_minor: Mapped[int] = mapped_column(BigInteger)
+    confirmation_state: Mapped[str] = mapped_column(Text)
+
+    __table_args__ = (
+        CheckConstraint("minimum_participants > 0", name="ck_activities_positive_minimum"),
+        CheckConstraint("maximum_participants > 0", name="ck_activities_positive_maximum"),
+        CheckConstraint(
+            "minimum_participants <= maximum_participants", name="ck_activities_participant_limits"
+        ),
+        CheckConstraint("starts_at < ends_at", name="ck_activities_start_before_end"),
+        CheckConstraint(
+            "enrollment_deadline_at <= starts_at", name="ck_activities_enrollment_deadline"
+        ),
+        CheckConstraint(
+            "cancellation_deadline_at <= starts_at", name="ck_activities_cancellation_deadline"
+        ),
+        CheckConstraint("price_minor >= 0", name="ck_activities_nonnegative_price"),
+        CheckConstraint(
+            "confirmation_state IN ('pending', 'payment_processing', 'confirmed', 'cancelled')",
+            name="ck_activities_confirmation_state",
+        ),
+        ExcludeConstraint(
+            ("court_id", "="),
+            (func.tstzrange(starts_at, ends_at, "[)"), "&&"),
+            name="ex_activities_court_schedule",
+            where=text("confirmation_state <> 'cancelled'"),
+            using="gist",
+        ),
+        Index("ix_activities_sport_starts_at", "sport", "starts_at"),
+        Index(
+            "ix_activities_unconfirmed_enrollment_deadline",
+            "enrollment_deadline_at",
+            postgresql_where=text("confirmation_state IN ('pending', 'payment_processing')"),
+        ),
+    )

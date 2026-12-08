@@ -16,7 +16,7 @@ Derived from FRs in REQUIREMENTS.md; exact requirements take precedence.
 - ADR-003: simulated payment provider only.
 
 ## Open decisions (not approved requirements)
-Resolve deadline expiry during in-flight payments, retry/reversal failure handling, payment attempt versus enrollment status representation, re-enrollment after cancellation, timezone and deadline boundary semantics, and how preconfigured managers are assigned to venues before implementing affected operations. Do not silently choose conflicting behavior.
+Resolve deadline expiry during in-flight payments, retry/reversal failure handling, payment attempt versus enrollment status representation, re-enrollment after cancellation, and how preconfigured managers are assigned to venues before implementing affected operations. The approved state and database models record the scheduling timezone, deadline boundaries, and which states reserve a court. [State models](STATE_MODELS.md#timing-recovery-and-scheduling-policies) · [Database design](DATABASE_DESIGN.md#integrity-and-indexes)
 
 ## Domain distinctions
 
@@ -35,7 +35,5 @@ Resolve deadline expiry during in-flight payments, retry/reversal failure handli
 - Whether the additional payment attempt is automatic or requires player interaction.
 - How successful reversals affect subsequent payment collection attempts.
 - How failed enrollment operations are distinguished from accepted enrollments followed by unsuccessful payments under NFR-08.
-- Whether overlapping cancelled activities prevent new activity publication.
-- How simultaneous publication requests are prevented from creating overlapping activities.
 
 Resolve these decisions before implementing the affected functionality. Do not treat proposed solutions as approved requirements.
