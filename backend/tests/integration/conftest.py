@@ -1,14 +1,17 @@
 import os
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Iterator
 from pathlib import Path
+from secrets import token_hex
 from uuid import uuid4
 
+import httpx
 import pytest
 from alembic import command
 from alembic.config import Config
 from sqlalchemy import Column, Engine, Integer, MetaData, PrimaryKeyConstraint, Table, inspect
 from sqlalchemy.orm import Session, sessionmaker
 
+from app import main
 from app.config import load_settings
 from app.data_access.database import create_session_factory
 from app.data_access.disposable import create_test_engine
@@ -47,6 +50,23 @@ def migrated_database(postgres_engine: Engine, alembic_config: Config) -> Iterat
             alembic_config.attributes["connection"] = connection
             command.downgrade(alembic_config, "base")
             connection.exec_driver_sql("DROP TABLE alembic_version")
+
+
+@pytest.fixture
+async def client(
+    migrated_database: Engine, monkeypatch: pytest.MonkeyPatch,
+) -> AsyncIterator[httpx.AsyncClient]:
+    # Keep the application lifespan and only substitute the engine with a verified test target.
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    monkeypatch.setenv("JWT_SIGNING_SECRET", token_hex(32))
+    monkeypatch.setenv("JWT_ISSUER", "lineup.test")
+    monkeypatch.setenv("JWT_AUDIENCE", "lineup-mobile.test")
+    monkeypatch.setattr(main, "create_database_engine", lambda _url: migrated_database)
+    async with main.app.router.lifespan_context(main.app):
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=main.app), base_url="http://test.invalid",
+        ) as api:
+            yield api
 
 
 @pytest.fixture

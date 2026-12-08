@@ -1,6 +1,5 @@
 import asyncio
 import json
-from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 from secrets import token_hex, token_urlsafe
 from threading import Barrier
@@ -13,7 +12,6 @@ from sqlalchemy import Engine, func, select
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
-from app import main
 from app.authentication import service
 from app.authentication.passwords import hash_password, verify_password
 from app.authentication.tokens import AccessTokens
@@ -27,23 +25,6 @@ pytestmark = [pytest.mark.postgres, pytest.mark.anyio]
 REGISTER = "/api/v1/auth/register"
 LOGIN = "/api/v1/auth/login"
 ME = "/api/v1/me"
-
-
-@pytest.fixture
-async def client(
-    migrated_database: Engine, monkeypatch: pytest.MonkeyPatch,
-) -> AsyncIterator[httpx.AsyncClient]:
-    # Keep the application lifespan and only substitute the engine with a verified test target.
-    monkeypatch.delenv("DATABASE_URL", raising=False)
-    monkeypatch.setenv("JWT_SIGNING_SECRET", token_hex(32))
-    monkeypatch.setenv("JWT_ISSUER", "lineup.test")
-    monkeypatch.setenv("JWT_AUDIENCE", "lineup-mobile.test")
-    monkeypatch.setattr(main, "create_database_engine", lambda _url: migrated_database)
-    async with main.app.router.lifespan_context(main.app):
-        async with httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=main.app), base_url="http://test.invalid",
-        ) as api:
-            yield api
 
 
 def assert_error(response: httpx.Response, status: int, code: str) -> dict:

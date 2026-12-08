@@ -13,6 +13,7 @@ from app.authentication.passwords import InvalidPassword
 from app.authentication.service import EmailAlreadyRegistered, InvalidCredentials, InvalidEmail
 from app.authentication.tokens import InvalidToken
 from app.data_access.database import DatabaseConnectionError
+from app.venue.service import CourtNotFound, VenueAccessDenied, VenueAccountNotFound, VenueRoleForbidden
 
 
 _logger = logging.getLogger(__name__)
@@ -60,6 +61,10 @@ def invalid_token() -> APIError:
     return APIError(
         401, "INVALID_TOKEN", "The access token is invalid.", challenge='Bearer error="invalid_token"'
     )
+
+
+def role_forbidden() -> APIError:
+    return APIError(403, "ROLE_FORBIDDEN", "Your account role cannot access this operation.")
 
 
 def malformed_json() -> APIError:
@@ -111,8 +116,14 @@ class VersionedRoute(APIRoute):
                 return APIError(409, "EMAIL_ALREADY_REGISTERED", "That email is already registered.").response()
             except InvalidCredentials:
                 return APIError(401, "INVALID_CREDENTIALS", "Email or password is incorrect.").response()
-            except InvalidToken:
+            except (InvalidToken, VenueAccountNotFound):
                 return invalid_token().response()
+            except VenueRoleForbidden:
+                return role_forbidden().response()
+            except VenueAccessDenied:
+                return APIError(403, "VENUE_ACCESS_DENIED", "No authorized venue is available.").response()
+            except CourtNotFound:
+                return APIError(404, "COURT_NOT_FOUND", "Court not found.").response()
             except (DatabaseConnectionError, DisconnectionError, OperationalError, TimeoutError):
                 return unavailable().response()
             except Exception:

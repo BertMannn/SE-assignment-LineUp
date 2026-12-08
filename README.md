@@ -2,7 +2,7 @@
 
 LineUp is a University of Southern Denmark Software Engineering project. It is designed to connect players with sports activities published by participating venue managers.
 
-LineUp includes a two-tab Expo Go shell, a database-independent FastAPI `GET /health` endpoint, PostgreSQL, Alembic, local HTTPS and automated checks. The backend supports player registration, login and authenticated account lookup. Mobile sign-in, activity discovery and publication, enrollment and simulated payments are planned product work. [Project context](docs/PROJECT_CONTEXT.md) · [Requirements](docs/REQUIREMENTS.md) · [Implementation plan](docs/IMPLEMENTATION_PLAN.md)
+LineUp includes a two-tab Expo Go shell, a database-independent FastAPI `GET /health` endpoint, PostgreSQL, Alembic, local HTTPS and automated checks. The backend supports player registration, login, authenticated account lookup and venue selection for managers. Mobile sign-in, activity discovery and publication, enrollment and simulated payments are planned product work. [Project context](docs/PROJECT_CONTEXT.md) · [Requirements](docs/REQUIREMENTS.md) · [Implementation plan](docs/IMPLEMENTATION_PLAN.md)
 
 ## Architecture and repository
 
@@ -76,6 +76,8 @@ docker compose exec api python -m app.provision_demo
 Rerunning the command preserves existing manager passwords and venue assignments. [Provisioning behavior](docs/DATA_ACCESS_SETUP.md#provision-demonstration-data)
 
 To enable the authentication API locally, generate a signing key and configure the API container before testing the endpoints. [Authentication configuration and tests](docs/DATA_ACCESS_SETUP.md#configure-and-test-authentication)
+
+After signing in, a seeded manager can use their Bearer token with `GET /api/v1/me/venue` to retrieve their assigned venue and its courts. [Role and venue authorization](docs/DATA_ACCESS_SETUP.md#role-and-venue-authorization)
 
 ## 3. Verify and trust local HTTPS
 

@@ -2,6 +2,7 @@ from fastapi import APIRouter
 
 from .authentication import login, me, register
 from .errors import ErrorResponse, VersionedRoute
+from .venue import me_venue
 
 
 router = APIRouter(
@@ -19,3 +20,4 @@ router.post(
                422: {"model": ErrorResponse}},
 )(login)
 router.get("/me", responses={401: {"model": ErrorResponse}})(me)
+router.get("/me/venue", responses={401: {"model": ErrorResponse}, 403: {"model": ErrorResponse}})(me_venue)

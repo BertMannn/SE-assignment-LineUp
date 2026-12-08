@@ -23,7 +23,7 @@ Revision `0001_identity_venue` is the first product migration. Upgrading again a
 
 The approved contracts specify trimming and lowercasing emails without prescribing whitespace characters or locale. P3.01 removes leading and trailing Unicode White_Space characters, then uses PostgreSQL 18's `pg_unicode_fast` collation for Unicode lowercase on UTF-8. The reusable `normalize_email` helper and the database check evaluate the same expression. Equality and uniqueness use the deterministic `C` collation, so differently composed Unicode strings can remain distinct. The expression performs only trimming and lowercasing. The development and CI Compose files use the same PostgreSQL 18 image. Email syntax validation belongs to the registration flow. [PostgreSQL collation support](https://www.postgresql.org/docs/18/collation.html) · [Approved API contracts](API_CONTRACTS.md)
 
-P3.01 provides the persistence, hashing and provisioning used by the P3.02 endpoints. Venue authorization and mobile authentication over HTTPS are covered by later tasks. [Implementation plan](IMPLEMENTATION_PLAN.md#phase-3--authentication-and-authorization)
+P3.01 provides the persistence, hashing and provisioning used by the P3.02 authentication endpoints and P3.03 venue selection. Mobile authentication over HTTPS is covered by P3.04. [Implementation plan](IMPLEMENTATION_PLAN.md#phase-3--authentication-and-authorization)
 
 ## Provision demonstration data
 
@@ -65,6 +65,18 @@ Versioned routes use the approved `data` and `error` envelopes. The shared route
 PyJWT `2.15.1` uses HS256 with the server-only key for issuance and verification in this single backend. The token carries only `sub` (canonical account UUID), `iss`, `aud` and `exp`. The verifier pins the algorithm, requires the claims, and checks their types. It compares the integer expiry in UTC seconds against the same clock used for issuance and rejects tokens at or after expiry. The original lifetime is 60 minutes. The account must still exist on each protected request, and the token otherwise remains valid until its original expiry under the configured key. [PyJWT API reference](https://pyjwt.readthedocs.io/en/latest/api.html)
 
 Run `bash .github/scripts/check-backend.sh` for isolated HTTP contract tests using generated keys and a verified disposable database. Use certificate-validated HTTPS and disposable credentials for any live local authentication test. P3.02 supplies backend evidence for FR-01, FR-03, NFR-04, NFR-10, UC-02–03 and ADR-001–002. Physical-device authentication over trusted HTTPS remains part of P3.04. [Local HTTPS setup](LOCAL_HTTPS.md) · [API contracts](API_CONTRACTS.md) · [CI checks](CI_CHECKS.md)
+
+## Role and venue authorization
+
+`GET /api/v1/me/venue` requires a venue manager's Bearer token and accepts no venue selector. HTTP 200 returns the `data` envelope with a `venue` object containing `id`, `name` and `location`, a `supported_sports` array, and a `courts` array of `id`, `label` and `kind` objects. Court order is by label, then UUID. A venue's sports and courts can each be an empty array. Sports and facility capacity remain descriptive. [Approved API contracts](API_CONTRACTS.md)
+
+The reusable `require_player` and `require_venue_manager` API dependencies check the current PostgreSQL account after Bearer authentication. Venue selection reuses that token verification and evaluates the account role, current venue assignment and court list in one database statement. A player receives `403 ROLE_FORBIDDEN`, and a manager without a valid assignment receives `403 VENUE_ACCESS_DENIED`. Missing credentials or an invalid token retain the authentication challenges. A deleted account receives `401 INVALID_TOKEN`. Database outages return `503 TEMPORARILY_UNAVAILABLE`.
+
+The start of the venue query is the authorization decision point under PostgreSQL Read Committed. The query needs no locks for the read-only response. A concurrent change committed after that snapshot can be reflected on the next request, including requests using a token issued before the change. Role and venue claims in a token cannot change the database decision.
+
+The internal `resolve_authorized_court` accepts a verified account ID, requested court ID and the caller's SQLAlchemy session. Its query constrains the court ID by the manager's current venue. An absent court and another venue's court produce the same `COURT_NOT_FOUND` outcome. The helper leaves transaction ownership and row locking to its caller. A future protected write must recheck current authority in its own transaction at a decision point consistent with the publication locking protocol. Read Committed gives each statement its own snapshot, so sharing a transaction alone leaves room for concurrent role or assignment changes. Any synchronization needed after that decision belongs to the protected write. [Transaction ownership and publication lock order](DATABASE_DESIGN.md#transaction-ownership-and-operation-boundaries)
+
+The disposable PostgreSQL tests exercise both seeded managers, cross-venue denial, shared venue access and role and assignment changes using previously issued tokens. The work provides evidence for FR-04, FR-09, NFR-11, UC-05 and ADR-001. Activity publication and its authorization evidence are scheduled for Phase 4. [Implementation plan](IMPLEMENTATION_PLAN.md#phase-3--authentication-and-authorization)
 
 ## Run the PostgreSQL integration suite
 
