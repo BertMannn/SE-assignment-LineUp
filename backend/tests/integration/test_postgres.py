@@ -1,5 +1,4 @@
 import os
-from pathlib import Path
 
 import pytest
 from alembic import command
@@ -7,15 +6,15 @@ from alembic.config import Config
 from alembic.runtime.migration import MigrationContext
 from alembic.script import ScriptDirectory
 from pydantic import SecretStr
-from sqlalchemy import Engine, Table, func, inspect, select, text
+from sqlalchemy import CheckConstraint, Engine, Table, func, inspect, select, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.config import load_settings
 from app.data_access.database import DatabaseConnectionError
-
-from .postgres import UnsafeTestDatabase, create_test_engine
+from app.data_access.disposable import UnsafeTestDatabase, create_test_engine
+from app.data_access.models import Base
 
 
 pytestmark = pytest.mark.postgres
@@ -159,22 +158,51 @@ def test_connection_failure_hides_the_credentials(
         engine.dispose()
 
 
-def test_alembic_upgrade_to_head_on_fresh_database(postgres_engine: Engine) -> None:
-    config = Config(str(Path(__file__).resolve().parents[2] / "alembic.ini"))
-    revisions = ScriptDirectory.from_config(config)
-    assert revisions.get_heads() == []
+def test_alembic_upgrade_to_head_on_fresh_database(
+    postgres_engine: Engine, alembic_config: Config
+) -> None:
+    revisions = ScriptDirectory.from_config(alembic_config)
+    assert revisions.get_heads() == ["0001_identity_venue"]
+    expected_tables = {"alembic_version", "courts", "users", "venues"}
     with postgres_engine.begin() as connection:
         assert inspect(connection).get_table_names() == []
         transaction = connection.get_transaction()
         assert transaction is not None
-        config.attributes["connection"] = connection
-        command.upgrade(config, "head")
+        alembic_config.attributes["connection"] = connection
+        command.upgrade(alembic_config, "head")
         assert connection.get_transaction() is transaction and transaction.is_active
+        assert MigrationContext.configure(connection).get_current_heads() == ("0001_identity_venue",)
+        assert set(inspect(connection).get_table_names()) == expected_tables
+
+        command.upgrade(alembic_config, "head")
+        assert set(inspect(connection).get_table_names()) == expected_tables
+        command.downgrade(alembic_config, "base")
         assert MigrationContext.configure(connection).get_current_heads() == ()
-        assert set(inspect(connection).get_table_names()) <= {"alembic_version"}
+        assert inspect(connection).get_table_names() == ["alembic_version"]
+        command.upgrade(alembic_config, "head")
+        assert MigrationContext.configure(connection).get_current_heads() == ("0001_identity_venue",)
+        assert set(inspect(connection).get_table_names()) == expected_tables
+        assert connection.get_transaction() is transaction and transaction.is_active
         transaction.rollback()
     with postgres_engine.connect() as connection:
         assert inspect(connection).get_table_names() == []
+
+
+def test_product_migration_matches_metadata(
+    migrated_database: Engine, alembic_config: Config
+) -> None:
+    with migrated_database.connect() as connection:
+        alembic_config.attributes["connection"] = connection
+        command.check(alembic_config)
+        inspector = inspect(connection)
+        for table in Base.metadata.sorted_tables:
+            assert {check["name"] for check in inspector.get_check_constraints(table.name)} == {
+                check.name for check in table.constraints if isinstance(check, CheckConstraint)
+            }
+        assert [
+            (index["name"], index["column_names"], index["unique"])
+            for index in inspector.get_indexes("courts")
+        ] == [("ix_courts_venue_id", ["venue_id"], False)]
 
 
 def test_btree_gist_is_available(postgres_engine: Engine) -> None:

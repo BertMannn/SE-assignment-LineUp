@@ -16,7 +16,7 @@ bash .github/scripts/check-backend.sh
 
 The script builds the existing test image with Python 3.12.16 and the pinned backend dependencies. It starts PostgreSQL 18 in a unique Compose project with temporary storage, an internal network and no published ports. It generates a password and a database marker for each run, masks both on GitHub Actions, and bypasses the repository's local `.env`. The test fixture verifies the marker before preparing the database. The script tears down the isolated project and its test image after the checks.
 
-The full pytest suite runs with warnings treated as errors. A missing PostgreSQL test selection, skipped collection or skipped PostgreSQL test fails the job. The integration suite runs Alembic `upgrade head` on a verified fresh database and verifies that `btree_gist` is available. The current Alembic assertion reflects the intentionally empty revision graph and should be updated alongside the first product migration. See [Data access setup](DATA_ACCESS_SETUP.md) for database fixture details.
+The full pytest suite runs with warnings treated as errors. A missing PostgreSQL test selection, skipped collection or skipped PostgreSQL test fails the job. The integration suite verifies the identity and venue revision on a fresh PostgreSQL 18 database, including repeated upgrade, downgrade, re-upgrade, metadata checks and transaction rollback. It also checks the product constraints, demo provisioning and `btree_gist` availability. [Data access setup](DATA_ACCESS_SETUP.md)
 
 ## Reproduce the mobile job
 
