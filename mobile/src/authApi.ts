@@ -28,7 +28,7 @@ type RequestOptions = {
   redirect: 'error';
   credentials: 'omit';
 };
-type Request = (url: string, options: RequestOptions) => Promise<{
+export type Request = (url: string, options: RequestOptions) => Promise<{
   status: number;
   redirected?: boolean;
   url?: string;
@@ -36,16 +36,19 @@ type Request = (url: string, options: RequestOptions) => Promise<{
 }>;
 
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+export function isUuid(value: unknown): value is string {
+  return typeof value === 'string' && uuid.test(value);
+}
 const jwt = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
 export function isAccessToken(value: unknown): value is string {
   return typeof value === 'string' && jwt.test(value);
 }
 
-function isObject(value: unknown): value is Record<string, unknown> {
+export function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function hasKeys(value: Record<string, unknown>, ...keys: string[]): boolean {
+export function hasKeys(value: Record<string, unknown>, ...keys: string[]): boolean {
   return Object.keys(value).length === keys.length && keys.every((key) => Object.hasOwn(value, key));
 }
 
@@ -93,34 +96,41 @@ function errorReason(operation: Operation, status: number, payload: unknown): Au
   return 'unexpected';
 }
 
-export function createAuthApi(origin: string | undefined, fetch: Request, timeoutMs = 8000) {
+type TransportFailure = 'configuration' | 'cancelled' | 'timeout' | 'unexpected' | 'network';
+export type ApiResult<T, E extends string> =
+  | { ok: true; data: T }
+  | { ok: false; reason: E | TransportFailure; fields?: string[] };
+
+export function createApiTransport(origin: string | undefined, fetch: Request, timeoutMs = 8000) {
   const config = validateApiOrigin(origin);
 
-  async function send<T>(
-    operation: Operation, input: Credentials | string, accepts: (data: unknown) => data is T,
-    signal?: AbortSignal,
-  ): Promise<AuthResult<T>> {
+  return async function send<T, E extends string>(
+    path: string, status: number, accepts: (data: unknown) => data is T,
+    classify: (status: number, data: unknown) => { reason: E; fields?: string[] },
+    { token, body, signal }: { token?: string; body?: object; signal?: AbortSignal },
+  ): Promise<ApiResult<T, E>> {
     if (config.kind !== 'ready') return { ok: false, reason: 'configuration' };
     if (signal?.aborted) return { ok: false, reason: 'cancelled' };
 
-    const url = config.origin + paths[operation];
+    const url = config.origin + path;
     const controller = new AbortController();
     const options: RequestOptions = {
       method: 'GET', headers: { Accept: 'application/json' },
       signal: controller.signal, redirect: 'error', credentials: 'omit',
     };
-    if (typeof input === 'string') {
-      if (!isAccessToken(input)) return { ok: false, reason: 'unexpected' };
-      options.headers.Authorization = 'Bearer ' + input;
-    } else {
+    if (token !== undefined) {
+      if (!isAccessToken(token)) return { ok: false, reason: 'unexpected' };
+      options.headers.Authorization = 'Bearer ' + token;
+    }
+    if (body !== undefined) {
       options.method = 'POST';
       options.headers['Content-Type'] = 'application/json';
-      options.body = JSON.stringify({ email: input.email, password: input.password });
+      options.body = JSON.stringify(body);
     }
 
     let cancel = () => {};
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const interrupted = new Promise<AuthResult<T>>((resolve) => {
+    const interrupted = new Promise<ApiResult<T, E>>((resolve) => {
       cancel = () => {
         resolve({ ok: false, reason: 'cancelled' });
         controller.abort();
@@ -132,7 +142,7 @@ export function createAuthApi(origin: string | undefined, fetch: Request, timeou
       }, timeoutMs);
     });
 
-    async function readResponse(): Promise<AuthResult<T>> {
+    async function readResponse(): Promise<ApiResult<T, E>> {
       try {
         const response = await fetch(url, options);
         if (response.redirected || (response.url && response.url !== url) ||
@@ -140,10 +150,15 @@ export function createAuthApi(origin: string | undefined, fetch: Request, timeou
           controller.abort();
           return { ok: false, reason: 'unexpected' };
         }
-        const payload = await response.json();
-        if (response.status !== (operation === 'register' ? 201 : 200)) {
-          return { ok: false, reason: errorReason(operation, response.status, payload) };
+        if (response.status !== status) {
+          if (response.status === 401) {
+            const failure = classify(response.status, undefined);
+            if (failure.reason === 'invalid-session') return { ok: false, ...failure };
+          }
+          const payload = await response.json();
+          return { ok: false, ...classify(response.status, payload) };
         }
+        const payload = await response.json();
         if (isObject(payload) && hasKeys(payload, 'data') && accepts(payload.data)) {
           return { ok: true, data: payload.data };
         }
@@ -159,12 +174,23 @@ export function createAuthApi(origin: string | undefined, fetch: Request, timeou
       clearTimeout(timer);
       signal?.removeEventListener('abort', cancel);
     }
+  };
+}
+
+export function createAuthApi(origin: string | undefined, fetch: Request, timeoutMs = 8000) {
+  const send = createApiTransport(origin, fetch, timeoutMs);
+  function auth<T>(operation: Operation, input: Credentials | string, accepts: (value: unknown) => value is T,
+                   signal?: AbortSignal): Promise<AuthResult<T>> {
+    const options = typeof input === 'string' ? { token: input, signal }
+      : { body: { email: input.email, password: input.password }, signal };
+    return send(paths[operation], operation === 'register' ? 201 : 200, accepts,
+      (status, payload) => ({ reason: errorReason(operation, status, payload) }), options);
   }
 
   return {
-    register: (input: Credentials, signal?: AbortSignal) => send('register', input, isPlayer, signal),
-    login: (input: Credentials, signal?: AbortSignal) => send('login', input, isSession, signal),
-    me: (token: string, signal?: AbortSignal) => send('me', token, isAccount, signal),
+    register: (input: Credentials, signal?: AbortSignal) => auth('register', input, isPlayer, signal),
+    login: (input: Credentials, signal?: AbortSignal) => auth('login', input, isSession, signal),
+    me: (token: string, signal?: AbortSignal) => auth('me', token, isAccount, signal),
   };
 }
 

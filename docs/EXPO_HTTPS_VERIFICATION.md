@@ -139,3 +139,86 @@ After cleanup, the original containers were started briefly. PostgreSQL and Fast
 The operator confirmed removal of the temporary P3.04 certificate profile from the iPhone. Metro was then temporarily restarted so the operator could reopen the same LineUp project at `exp://192.168.0.205:8082`. The isolated HTTPS backend stayed offline. When the session check failed, the operator tapped **Remove saved session**. At **11:25 CET on 8 December 2026**, **Sign in** appeared with empty credential fields and no authenticated navigation. The operator then closed Expo Go.
 
 The temporary Metro process was stopped after operator confirmation. Ports 8082 and 8444 were confirmed closed. The isolated backend, database, CA and temporary configuration remained removed. The original development containers remained stopped, with their volumes, CA fingerprint and HTTPS binding intact.
+
+## P4.03 iPhone publication checkpoint
+
+Prepared on 8 December 2026 on `feat/p4-03-mobile-publication` from `9045e2e`. The isolated Compose project `lineup-p403-device` used its own PostgreSQL database and Caddy CA volumes. It served HTTPS at `https://192.168.0.205:8445` and Metro at `exp://192.168.0.205:8083`. The host verified the LAN certificate identity and exact `/health` response with the isolated CA and observed certificate rejection with default trust. The automated checks and completed iPhone observations are recorded separately below. Physical Android execution remains unverified.
+
+At the initial checkpoint, automated verification passed 397 backend tests, including 218 PostgreSQL cases, and 57 mobile tests, including the 38 existing cases. Both suites completed with zero skips. The frozen mobile install, TypeScript and Expo dependency compatibility checks passed. The pinned dependency audit reported the three previously documented moderate findings. [Foundation checks](CI_CHECKS.md#reproduce-the-mobile-job)
+
+### P4.03 operator preparation
+
+1. Connect the iPhone to the host's Wi-Fi. Transfer only `.toolchain/p403-device-root.cer`. Compute SHA-256 over the received DER file and confirm it is exactly `B7124C1E013483821CEDAEF660C6942168F9042E2BC56A65FC82E573F52E7FBC` **before installation**. You can compare the returned file's hash with `Get-FileHash -Algorithm SHA256 <received-file>` if needed. Install that public certificate and enable full trust in **Settings → General → About → Certificate Trust Settings**. Leave the existing development CA unchanged. [Certificate comparison and trust procedure](#controlled-iphone-check)
+2. From the repository root in an interactive PowerShell terminal, provision the two managers. Choose disposable manager passwords only at the hidden prompts and keep them local.
+
+   ```powershell
+   $lineupDevice = @('compose','-p','lineup-p403-device','--env-file','.toolchain/p403-device.env','-f','compose.yaml','-f','.toolchain/p403-device.compose.yaml')
+   docker @lineupDevice exec api python -m app.provision_demo
+   ```
+
+3. Open `exp://192.168.0.205:8083` in Expo Go and grant Local Network access if prompted. Use **Backend health → Check backend** and record **Backend is responding.** All API checks below use the trusted HTTPS origin. Record device model, iOS version, Expo Go version, Expo SDK, origin, fingerprint comparison, local time, and exact observed messages. Keep passwords and tokens out of screenshots and notes.
+
+### P4.03 device checklist
+
+| Case | Action and expected observation |
+|---|---|
+| A | Sign in as `manager.harbor@example.test`. **Venue** should show Harbor Sports Hall and its location. Tap **Publish activity**. Verify that only Hall A is offered and the manager still has **Account** and **Backend health**. |
+| B | Select Hall A and enter `badminton`, start **2026-12-12 18:00**, end **19:00** that day, limits **4** and **8**, price **50.00**, enrollment deadline **16:00**, and cancellation deadline **15:00**. Use these dates only while they are future and move all four timestamps together if needed. Tap **Review activity** and verify all values and the Copenhagen offset. Tap **Publish now** once. Expect **Activity published**, **Pending confirmation**, **Enrollment available**, and **50.00 DKK**. Record the activity ID and verify the row with the command below. |
+| C | Return to Venue and submit another activity for Hall A on the same date from **18:30** to **19:30**, with the same deadlines. Expect **This court already has an activity in that time slot.** Verify that the entered values are still present and that the database has no second row for the conflicting slot. |
+| D | Change the second start to **19:00** and end to **20:00**. Review and publish. Expect a second successful confirmation and verify the adjacent row. |
+| E | On a fresh form, try minimum **9** and maximum **8**, an end equal to the start, an enrollment deadline after the start, and price **12.345**. Tap **Review activity** and record the English validation messages. Check the cancellation deadline independently with a valid enrollment deadline. For the Expo runtime timezone check, preview **2026-10-25 02:30** and verify that the two occurrence choices show **UTC+02:00** and **UTC+01:00**. Preview **2026-03-29 02:30** and verify that the local time is rejected. Exit the form without publishing the DST examples. |
+| F | Sign out, then sign in as `manager.meadow@example.test`. Verify that Venue is Meadow Sports Ground and the picker offers only its own field. Sign out, register a fresh disposable `@example.test` player and sign in. Verify **Discover**, **Account**, and **Backend health**, with Venue and publication controls absent. |
+| G | Background and foreground the app while signed in. Verify the current role after session revalidation. Sign out under Account, fully close Expo Go and reopen the same project. Verify that Sign in returns and no venue or account information is visible. |
+
+Run the following on the host after B, C and D to verify the committed rows in the disposable database. Compare the ID from the app and confirm `pending`, `5000` minor units and the expected UTC instants. The command displays schedule data and contains no credentials.
+
+```powershell
+docker @lineupDevice exec -T db psql -U lineup_p403 -d lineup_p403 -v ON_ERROR_STOP=1 -c 'SELECT a.id, v.name AS venue, c.label AS court, a.sport, a.starts_at, a.ends_at, a.enrollment_deadline_at, a.cancellation_deadline_at, a.minimum_participants, a.maximum_participants, a.price_minor, a.confirmation_state FROM activities AS a JOIN courts AS c ON c.id = a.court_id JOIN venues AS v ON v.id = c.venue_id ORDER BY a.starts_at, a.id;'
+```
+
+Record observed outcomes separately from this checklist. Keep the isolated environment running until operator confirmation, then clean up only the resources created for this checkpoint. The operator controls removal of the temporary certificate profile on the phone.
+
+### P4.03 physical iPhone observations
+
+On 8–9 December 2026, the operator used an iPhone 17 with iOS 27.2 and Expo Go 58.0.5 running Expo SDK 58. The operator independently matched the DER SHA-256 on Windows and the iPhone to `B7124C1E013483821CEDAEF660C6942168F9042E2BC56A65FC82E573F52E7FBC`. Expo Go loaded `exp://192.168.0.205:8083`, connected over `https://192.168.0.205:8445`, and displayed “Backend is responding.” The Harbor manager saw Harbor Sports Hall and Hall A. The Meadow manager saw Meadow Sports Ground and Pitch 1, with Harbor's court absent. A registered player accessed Discover with Venue and publication controls absent.
+
+The operator published two badminton activities scheduled for 10 December 2026 at Harbor Sports Hall, Hall A, with minimum 4, maximum 8, price 50.00 DKK, enrollment deadline 16:00 and cancellation deadline 15:00 Copenhagen time. PostgreSQL verified both rows on the same court, `fcd789e8-c909-5f17-85e2-585049ac5ee8`, with UTC deadlines 15:00 and 14:00, the entered limits and `price_minor = 5000`.
+
+| Activity ID | Copenhagen time | UTC time | State |
+|---|---|---|---|
+| `eee33625-8ba5-416e-a85a-d1f55e6c4c2d` | 18:00–19:00 | 17:00–18:00 | pending |
+| `5f691c51-1790-40c1-9c07-d5ab66e0ce83` | 19:00–20:00 | 18:00–19:00 | pending |
+
+The overlapping 18:30–19:30 request displayed “This court already has an activity in that time slot.” The submitted values remained, and PostgreSQL had no additional row for that slot. The adjacent 19:00–20:00 submission displayed “Activity published” and “Pending confirmation · Enrollment available.” Its returned ID matched the database row above.
+
+| Invalid input or preview | Operator-observed result |
+|---|---|
+| Minimum 9, maximum 8 | “Maximum must be at least the minimum.” |
+| Equal start and end | “End must be after the start.” |
+| Enrollment deadline after start | “Deadline must be at or before the start.” |
+| Cancellation deadline after start | “Deadline must be at or before the start.” |
+| Price 50.001 DKK | “Enter a nonnegative DKK amount with up to two decimals, within the supported range.” |
+| 28 March 2027 at 02:30 | “This local time does not exist in Copenhagen.” |
+| 31 October 2027 at 02:30 | The operator selected and reviewed both occurrences. The first occurrence at UTC+02:00 was operator-confirmed. One screenshot shows the second occurrence at UTC+01:00 and the earlier deadlines at UTC+02:00. Both were previewed without publication. |
+
+After about ten seconds in the background, Expo Go resumed the authenticated player session. Signing out, fully closing Expo Go, and reopening the project returned to Sign in. Windows restarted between sessions. The existing disposable project was restarted with the same database and CA, and the host rechecked the two preserved activity rows and CA fingerprint.
+
+The operator reproduced two failures while signed in as a manager. Taking a screenshot closed the open publication form, and backgrounding then returning to Expo Go opened Venue instead of the form. Authentication survived both. The code review confirmed the foreground reset path. The current-account check transitions the application to `restoring`, which unmounted `ManagerVenue` and discarded its component-local editor. The correction retains the editor in memory while checking current authority, and restores it only after the account, venue and relevant court are verified again. Meadow's static badminton placeholder was replaced with a descriptive example from its current venue.
+
+### P4.03 physical lifecycle retest
+
+On 9 December the Harbor manager entered a draft for 15 December 2026 from 18:00 to 19:00 Copenhagen time, with a price of 75.50 DKK and invalid limits of 9 and 8. The open form retained its values and validation message through the screenshot and foreground checks. After the operator corrected the limits to 4–8, Review activity survived backgrounding and foregrounding with all values intact. Foreground revalidation reset the form's scroll position to the top. This is a non-blocking usability limitation.
+
+Signing out and back in as Harbor opened a fresh form. Signing in as Meadow showed Meadow Sports Ground, Pitch 1 and the `football` suggestion, with Harbor's draft absent. The operator submitted no retest activity.
+
+Before cleanup, an independent read-only PostgreSQL query returned exactly the two recorded activities. Both remained `pending`, with the same IDs, court, sport, UTC times and deadlines, limits 4–8 and price of 5000 minor units. The host public CA fingerprint also matched the original isolated certificate.
+
+This verifies the iPhone publication flow and its scope for FR-04, FR-09–FR-11, FR-47–FR-49, NFR-10–NFR-11, UC-05 and ADR-001. Periodic expiry, its enrollment and payment effects, and physical Android execution remain outside the observed results.
+
+### P4.03 final automated verification
+
+Final verification passed 397 backend tests, including 218 PostgreSQL cases, with warnings treated as errors, and all 61 mobile tests, including the 38 existing cases. Both suites had zero skips. The frozen mobile install, TypeScript, Expo dependency compatibility, and iOS and Android Metro exports passed. The backend, migration history and mobile dependency manifests matched the P4.02 base. [Foundation checks](CI_CHECKS.md#reproduce-the-mobile-job)
+
+### P4.03 host cleanup
+
+After the final read-only database check, the host stopped the dedicated Metro process and removed the `lineup-p403-device` containers, networks, database and CA volumes, local API image, and temporary configuration and CA exports. Ports 8083 and 8445 were confirmed closed. The original development containers, volumes, networks, configuration and CA were verified unchanged. Removal of the temporary CA profile from the iPhone has not been confirmed.

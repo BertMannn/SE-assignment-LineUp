@@ -18,6 +18,8 @@ import { AuthForm } from './AuthForm';
 import { createAuthApi } from './authApi';
 import { readApiConfig } from './config';
 import { probeHealth, type HealthResult } from './health';
+import { ManagerVenue } from './ManagerVenue';
+import { createPublicationApi } from './publicationApi';
 import { navigationFor, SessionController } from './session';
 import { createSessionStorage } from './sessionStorage';
 
@@ -30,7 +32,7 @@ const storage = createSessionStorage(origin, {
   }),
   remove: SecureStore.deleteItemAsync,
 });
-const controller = new SessionController(createAuthApi(origin, fetch), storage);
+const controller = new SessionController(createAuthApi(origin, fetch), storage, undefined, createPublicationApi(origin, fetch));
 type Tab = 'home' | 'account' | 'health';
 
 function healthMessage(result: HealthResult): string {
@@ -117,11 +119,12 @@ export default function App() {
             <Button title="Sign out" onPress={signOut} />
           </View>
         );
+        if (role === 'venue_manager') return null;
         return (
           <>
             <Text accessibilityRole="header" style={styles.title}>{homeTitle}</Text>
             <Text style={styles.body}>
-              {role === 'player' ? 'Activity discovery is pending.' : 'Venue management is pending.'}
+              Activity discovery is pending.
             </Text>
           </>
         );
@@ -138,6 +141,12 @@ export default function App() {
         <KeyboardAvoidingView style={styles.screen} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
           <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
             {content()}
+            {state.kind === 'authenticated' && role === 'venue_manager' && (
+              <View style={selectedTab !== 'home' && styles.hidden}>
+                <ManagerVenue key={`${state.account.id}:${state.account.authorized_venue_id}`}
+                  controller={controller} session={state} />
+              </View>
+            )}
           </ScrollView>
           <View accessibilityRole="tablist" style={styles.navigation}>
             {tabs.map(({ id, label }) => (
@@ -222,6 +231,7 @@ function useHealth() {
 }
 
 const styles = StyleSheet.create({
+  hidden: { display: 'none' },
   screen: { flex: 1, backgroundColor: '#f5f7f3' },
   header: { paddingHorizontal: 24, paddingVertical: 16 },
   wordmark: { color: '#205647', fontSize: 24, fontWeight: '800' },

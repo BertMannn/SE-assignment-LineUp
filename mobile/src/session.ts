@@ -1,5 +1,7 @@
 import { authMessages, type Account, type AuthApi, type Credentials } from './authApi.ts';
 import type { SessionStorage, StoredSession } from './sessionStorage.ts';
+import type { Activity, Facilities, PublicationApi, PublicationInput, PublicationResult } from './publicationApi.ts';
+import { emptyPublicationEditor, failedPublicationEditor, type PublicationEditor } from './publicationForm.ts';
 
 type Action = 'login' | 'register';
 export type SessionState =
@@ -29,6 +31,11 @@ export function navigationFor(state: SessionState): 'player' | 'venue_manager' |
   return state.kind === 'authenticated' ? state.account.role : null;
 }
 
+function managerAuthorityFor(account: Account) {
+  const { id, authorized_venue_id: venueId } = account;
+  if (account.role === 'venue_manager' && venueId) return { venueId, key: `${id}:${venueId}` };
+}
+
 export function credentialsError(action: Action, credentials: Credentials): string | undefined {
   if (!credentials.email) return 'Enter your email address.';
   const length = Array.from(credentials.password).length;
@@ -46,14 +53,24 @@ export class SessionController {
   private cancelTimer: (() => void) | undefined;
   private writing: AbortController | undefined;
   private deletionFailed = false;
+  private activeSession: StoredSession | undefined;
+  private venueRequest: AbortController | undefined;
+  private publicationRequest: AbortController | undefined;
+  private editor: { key: string; value: PublicationEditor } | undefined;
+  private lastPublication: { key: string; activity: Activity } | undefined;
+  private facilities: Facilities | undefined;
+  private authorityRechecked: string | undefined;
+  private uncertain = new Set<string>();
   private readonly api: AuthApi;
   private readonly storage: SessionStorage;
   private readonly clock: Clock;
+  private readonly publicationApi?: PublicationApi;
 
-  constructor(api: AuthApi, storage: SessionStorage, clock: Clock = wallClock) {
+  constructor(api: AuthApi, storage: SessionStorage, clock: Clock = wallClock, publicationApi?: PublicationApi) {
     this.api = api;
     this.storage = storage;
     this.clock = clock;
+    this.publicationApi = publicationApi;
   }
 
   getSnapshot = (): SessionState => this.state;
@@ -65,6 +82,10 @@ export class SessionController {
 
   private update(state: SessionState) {
     this.state = state;
+    this.notify();
+  }
+
+  private notify() {
     for (const listener of this.listeners) listener();
   }
 
@@ -91,6 +112,19 @@ export class SessionController {
     this.cancelTimer = undefined;
     this.operation?.abort();
     this.operation = null;
+    this.activeSession = undefined;
+    this.facilities = undefined;
+    this.venueRequest?.abort();
+    this.venueRequest = undefined;
+    if (this.publicationRequest) {
+      const authority = this.managerAuthority();
+      if (authority) this.uncertain.add(authority.key);
+      if (this.editor?.value.phase === 'review') {
+        this.editor.value = { ...this.editor.value, phase: 'form', review: undefined };
+      }
+      this.publicationRequest.abort();
+      this.publicationRequest = undefined;
+    }
   }
 
   private begin(state: SessionState): AbortController {
@@ -117,6 +151,8 @@ export class SessionController {
     const remaining = stored.expiresAt - this.clock.now();
     const delay = remaining > 0 ? Math.min(remaining, 3_600_000) : 30_000;
     const state: SessionState = { kind: 'authenticated', account };
+    if (this.editor?.key !== managerAuthorityFor(account)?.key) this.discardPublication();
+    this.activeSession = stored;
     this.cancelTimer = this.clock.schedule(() => {
       if (this.state === state) void this.restore();
     }, delay);
@@ -139,6 +175,7 @@ export class SessionController {
     }
     if (!this.isCurrent(operation)) return;
     if (!stored) {
+      this.discardPublication();
       this.finish(operation, { kind: 'unauthenticated' });
       return;
     }
@@ -155,6 +192,131 @@ export class SessionController {
 
   foreground() {
     if (this.state.kind === 'authenticated') void this.restore();
+  }
+
+  private managerAuthority() {
+    if (this.state.kind === 'authenticated') return managerAuthorityFor(this.state.account);
+  }
+
+  getPublicationFacilities = (): Facilities | undefined => this.facilities;
+
+  getPublicationEditor = (): PublicationEditor | undefined => {
+    const editor = this.editor;
+    return this.facilities && editor?.key === this.managerAuthority()?.key ? editor?.value : undefined;
+  };
+
+  changePublicationEditor(snapshot: SessionState, edit: (editor: PublicationEditor) => PublicationEditor) {
+    if (this.state !== snapshot || !this.editor || !this.getPublicationEditor()) return;
+    this.editor.value = edit(this.editor.value);
+    this.notify();
+  }
+
+  private discardPublication() {
+    this.editor = undefined;
+    this.lastPublication = undefined;
+    this.uncertain.clear();
+  }
+
+  hasUncertainPublication = (): boolean => {
+    const authority = this.managerAuthority();
+    return this.facilities !== undefined && authority !== undefined && this.uncertain.has(authority.key);
+  };
+
+  acknowledgePublicationCheck(snapshot: SessionState) {
+    if (this.state !== snapshot || !this.hasUncertainPublication()) return;
+    const authority = this.managerAuthority();
+    if (authority) this.uncertain.delete(authority.key);
+    this.notify();
+  }
+
+  publicationReceipt = (): Activity | undefined => {
+    const receipt = this.lastPublication;
+    return this.facilities && receipt && receipt.key === this.managerAuthority()?.key ? receipt.activity : undefined;
+  };
+
+  dismissPublicationReceipt(snapshot: SessionState) {
+    if (this.state !== snapshot || !this.publicationReceipt()) return;
+    this.lastPublication = undefined;
+    this.notify();
+  }
+
+  private async publicationAuthFailure(reason: string, key: string) {
+    if (reason === 'invalid-session') {
+      const operation = this.begin({ kind: 'signing-out' });
+      await this.remove(operation, authMessages['invalid-session']);
+    } else if (['role-forbidden', 'venue-unavailable', 'assignment-changed'].includes(reason)) {
+      this.facilities = undefined;
+      this.discardPublication();
+      this.notify();
+      if (this.authorityRechecked !== key) {
+        this.authorityRechecked = key;
+        await this.restore();
+      }
+    }
+  }
+
+  async loadVenue(): Promise<PublicationResult<Facilities>> {
+    const authority = this.managerAuthority();
+    if (!authority || !this.activeSession || !this.publicationApi) return { ok: false, reason: 'role-forbidden' };
+    const snapshot = this.state;
+    this.facilities = undefined;
+    this.venueRequest?.abort();
+    const request = new AbortController();
+    this.venueRequest = request;
+    this.notify();
+    const result = await this.publicationApi.venue(this.activeSession.token, request.signal);
+    if (this.state !== snapshot || this.venueRequest !== request) return { ok: false, reason: 'cancelled' };
+    this.venueRequest = undefined;
+    if (result.ok && result.data.venue.id === authority.venueId) {
+      const selectedCourt = this.editor?.value.draft.court_id;
+      const reviewedCourt = this.editor?.value.review?.court_id;
+      const publishedCourt = this.lastPublication?.activity.court.id;
+      const relevantCourts = [selectedCourt, reviewedCourt, publishedCourt];
+      if (relevantCourts.some(id => id && !result.data.courts.some(court => court.id === id))) {
+        this.discardPublication();
+      }
+      this.editor ??= { key: authority.key, value: emptyPublicationEditor() };
+      this.facilities = result.data;
+      this.authorityRechecked = undefined;
+      this.notify();
+      return result;
+    }
+    const reason = result.ok ? 'assignment-changed' : result.reason;
+    await this.publicationAuthFailure(reason, authority.key);
+    return { ok: false, reason };
+  }
+
+  async publishActivity(input: PublicationInput): Promise<PublicationResult<Activity>> {
+    const authority = this.managerAuthority();
+    if (!authority || !this.activeSession || !this.publicationApi) return { ok: false, reason: 'role-forbidden' };
+    if (this.publicationRequest) return { ok: false, reason: 'busy' };
+    if (this.uncertain.has(authority.key)) return { ok: false, reason: 'uncertain' };
+    if (!this.facilities?.courts.some(court => court.id === input.court_id)) {
+      return { ok: false, reason: 'court-not-found' };
+    }
+    const snapshot = this.state;
+    const request = new AbortController();
+    this.publicationRequest = request;
+    const result = await this.publicationApi.publish(this.activeSession.token, input, authority.venueId, request.signal);
+    if (this.state !== snapshot || this.publicationRequest !== request) return { ok: false, reason: 'cancelled' };
+    this.publicationRequest = undefined;
+    if (result.ok) {
+      this.lastPublication = { key: authority.key, activity: result.data };
+      this.editor = { key: authority.key, value: emptyPublicationEditor() };
+      this.notify();
+    } else {
+      if (result.reason === 'uncertain' || result.reason === 'unavailable') this.uncertain.add(authority.key);
+      if (result.reason === 'court-not-found') {
+        this.facilities = undefined;
+        this.discardPublication();
+        this.notify();
+      } else if (result.reason !== 'invalid-session' && result.reason !== 'role-forbidden' &&
+                 result.reason !== 'venue-unavailable') {
+        this.changePublicationEditor(snapshot, editor => failedPublicationEditor(editor, result));
+      }
+      await this.publicationAuthFailure(result.reason, authority.key);
+    }
+    return result;
   }
 
   async submit(action: Action, credentials: Credentials): Promise<boolean> {
@@ -202,6 +364,7 @@ export class SessionController {
   }
 
   private async remove(operation: AbortController, error?: string) {
+    this.discardPublication();
     try {
       await this.clearStorage();
       this.finish(operation, { kind: 'unauthenticated', error });
@@ -223,6 +386,7 @@ export class SessionController {
   stop() {
     const writing = this.operation !== null && this.writing === this.operation;
     this.cancel();
+    this.discardPublication();
     if (this.state.kind !== 'logout-error') this.update({ kind: 'restoring' });
     if (writing) {
       // Native writes cannot be aborted, so queue removal before a later restore.
