@@ -1,4 +1,21 @@
 from fastapi import APIRouter
 
-# Register future business routers here before including this router in the app.
-router = APIRouter(prefix="/api/v1")
+from .authentication import login, me, register
+from .errors import ErrorResponse, VersionedRoute
+
+
+router = APIRouter(
+    prefix="/api/v1", route_class=VersionedRoute,
+    responses={500: {"model": ErrorResponse}, 503: {"model": ErrorResponse}},
+)
+router.post(
+    "/auth/register", status_code=201,
+    responses={400: {"model": ErrorResponse}, 409: {"model": ErrorResponse},
+               422: {"model": ErrorResponse}},
+)(register)
+router.post(
+    "/auth/login",
+    responses={400: {"model": ErrorResponse}, 401: {"model": ErrorResponse},
+               422: {"model": ErrorResponse}},
+)(login)
+router.get("/me", responses={401: {"model": ErrorResponse}})(me)
