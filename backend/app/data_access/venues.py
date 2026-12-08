@@ -7,6 +7,18 @@ from sqlalchemy.orm import Session, load_only
 from .models import Court, User, Venue
 
 
+def lock_court_for_publication(session: Session, court_id: UUID) -> bool:
+    # Serialize publication and court updates while allowing foreign-key key-share locks.
+    statement = select(Court.id).where(Court.id == court_id).with_for_update(key_share=True)
+    return session.scalar(statement) is not None
+
+
+def lock_account_authority(session: Session, account_id: UUID) -> bool:
+    # FOR SHARE prevents role, assignment and deletion changes through commit.
+    statement = select(User.id).where(User.id == account_id).with_for_update(read=True)
+    return session.scalar(statement) is not None
+
+
 def find_account_facilities(
     session: Session, account_id: UUID, *, court_id: UUID | None = None,
 ) -> Sequence[Row[tuple[str, Venue | None, Court | None]]]:

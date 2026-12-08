@@ -8,9 +8,10 @@ _RFC3339 = re.compile(
     r"[0-9]{4}-[0-9]{2}-[0-9]{2}[Tt][0-9]{2}:[0-9]{2}:[0-9]{2}"
     r"(?:\.[0-9]{1,6}0*)?(?:[Zz]|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])"
 )
-_SPORT_SLUG = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
-_MAX_PARTICIPANTS = 2**31 - 1  # PostgreSQL integer
-_MAX_PRICE_MINOR = 2**53 - 1
+SPORT_SLUG_PATTERN = r"[a-z0-9]+(?:-[a-z0-9]+)*"
+MAX_PARTICIPANTS = 2**31 - 1  # PostgreSQL integer
+MAX_PRICE_MINOR = 2**53 - 1
+_SPORT_SLUG = re.compile(SPORT_SLUG_PATTERN)
 
 
 class ActivityValidationError(ValueError):
@@ -68,15 +69,15 @@ def validate_activity_schedule(
         ("minimum_participants", minimum_participants),
         ("maximum_participants", maximum_participants),
     ):
-        if type(value) is not int or not 1 <= value <= _MAX_PARTICIPANTS:
+        if type(value) is not int or not 1 <= value <= MAX_PARTICIPANTS:
             raise ActivityValidationError(
-                field, f"Use a positive integer participant limit of at most {_MAX_PARTICIPANTS}."
+                field, f"Use a positive integer participant limit of at most {MAX_PARTICIPANTS}."
             )
     if minimum_participants > maximum_participants:
         raise ActivityValidationError(
             "maximum_participants", "The maximum must be at least the minimum."
         )
-    if type(price_minor) is not int or not 0 <= price_minor <= _MAX_PRICE_MINOR:
+    if type(price_minor) is not int or not 0 <= price_minor <= MAX_PRICE_MINOR:
         raise ActivityValidationError(
             "price_minor", "Use a nonnegative JavaScript safe integer in DKK minor units."
         )
