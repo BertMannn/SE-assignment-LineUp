@@ -1,4 +1,5 @@
 import os
+from uuid import uuid4
 
 import pytest
 from alembic import command
@@ -6,7 +7,7 @@ from alembic.config import Config
 from alembic.runtime.migration import MigrationContext
 from alembic.script import ScriptDirectory
 from pydantic import SecretStr
-from sqlalchemy import CheckConstraint, Engine, Table, func, inspect, select, text
+from sqlalchemy import CheckConstraint, Connection, Engine, Table, func, inspect, select, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
@@ -14,10 +15,19 @@ from sqlalchemy.orm import Session, sessionmaker
 from app.config import load_settings
 from app.data_access.database import DatabaseConnectionError
 from app.data_access.disposable import UnsafeTestDatabase, create_test_engine
-from app.data_access.models import Base
+from app.data_access.models import Base, Court, User, Venue
 
 
 pytestmark = pytest.mark.postgres
+IDENTITY_REVISION = "0001_identity_venue"
+ACTIVITY_REVISION = "0002_activity_schedule"
+IDENTITY_TABLES = {"alembic_version", "courts", "users", "venues"}
+
+
+def btree_gist_oid(connection: Connection) -> int | None:
+    return connection.exec_driver_sql(
+        "SELECT oid FROM pg_extension WHERE extname = 'btree_gist'"
+    ).scalar_one_or_none()
 
 
 def test_connection_and_isolation(postgres_engine: Engine) -> None:
@@ -162,30 +172,83 @@ def test_alembic_upgrade_to_head_on_fresh_database(
     postgres_engine: Engine, alembic_config: Config
 ) -> None:
     revisions = ScriptDirectory.from_config(alembic_config)
-    assert revisions.get_heads() == ["0001_identity_venue"]
-    expected_tables = {"alembic_version", "courts", "users", "venues"}
+    assert revisions.get_heads() == [ACTIVITY_REVISION]
+    assert revisions.get_revision(ACTIVITY_REVISION).down_revision == IDENTITY_REVISION
+    expected_tables = IDENTITY_TABLES | {"activities"}
     with postgres_engine.begin() as connection:
         assert inspect(connection).get_table_names() == []
+        previous_extension = btree_gist_oid(connection)
         transaction = connection.get_transaction()
         assert transaction is not None
         alembic_config.attributes["connection"] = connection
         command.upgrade(alembic_config, "head")
         assert connection.get_transaction() is transaction and transaction.is_active
-        assert MigrationContext.configure(connection).get_current_heads() == ("0001_identity_venue",)
+        assert MigrationContext.configure(connection).get_current_heads() == (ACTIVITY_REVISION,)
         assert set(inspect(connection).get_table_names()) == expected_tables
+        installed_extension = btree_gist_oid(connection)
+        assert installed_extension is not None
 
         command.upgrade(alembic_config, "head")
         assert set(inspect(connection).get_table_names()) == expected_tables
         command.downgrade(alembic_config, "base")
         assert MigrationContext.configure(connection).get_current_heads() == ()
         assert inspect(connection).get_table_names() == ["alembic_version"]
+        assert btree_gist_oid(connection) == installed_extension
         command.upgrade(alembic_config, "head")
-        assert MigrationContext.configure(connection).get_current_heads() == ("0001_identity_venue",)
+        assert MigrationContext.configure(connection).get_current_heads() == (ACTIVITY_REVISION,)
         assert set(inspect(connection).get_table_names()) == expected_tables
         assert connection.get_transaction() is transaction and transaction.is_active
         transaction.rollback()
     with postgres_engine.connect() as connection:
         assert inspect(connection).get_table_names() == []
+        assert btree_gist_oid(connection) == previous_extension
+
+
+def test_activity_migration_preserves_existing_identity_data_and_extension(
+    postgres_engine: Engine, alembic_config: Config,
+) -> None:
+    venue_id = uuid4()
+    records = {
+        Venue.__table__: {
+            "id": venue_id, "name": "Sports hall", "location": "Odense",
+            "contact_information": None, "supported_sports": ["badminton"],
+        },
+        User.__table__: {
+            "id": uuid4(), "email": "manager@example.test", "password_hash": "test-fixture-hash",
+            "role": "venue_manager", "authorized_venue_id": venue_id,
+        },
+        Court.__table__: {
+            "id": uuid4(), "venue_id": venue_id, "label": "First", "kind": "court",
+            "sport_type": "badminton", "participant_capacity": 4,
+        },
+    }
+    with postgres_engine.connect() as connection, connection.begin() as transaction:
+        assert inspect(connection).get_table_names() == []
+        alembic_config.attributes["connection"] = connection
+        command.upgrade(alembic_config, IDENTITY_REVISION)
+        for table, record in records.items():
+            connection.execute(table.insert(), record)
+
+        connection.exec_driver_sql("CREATE EXTENSION IF NOT EXISTS btree_gist")
+        connection.exec_driver_sql("CREATE INDEX ix_existing_court_gist ON courts USING gist (id)")
+        existing_extension = btree_gist_oid(connection)
+        assert existing_extension is not None
+
+        for operation, target, revision, tables in (
+            (command.upgrade, "head", ACTIVITY_REVISION, IDENTITY_TABLES | {"activities"}),
+            (command.downgrade, IDENTITY_REVISION, IDENTITY_REVISION, IDENTITY_TABLES),
+            (command.upgrade, "head", ACTIVITY_REVISION, IDENTITY_TABLES | {"activities"}),
+        ):
+            operation(alembic_config, target)
+            assert MigrationContext.configure(connection).get_current_heads() == (revision,)
+            assert set(inspect(connection).get_table_names()) == tables
+            assert btree_gist_oid(connection) == existing_extension
+            assert "ix_existing_court_gist" in {
+                index["name"] for index in inspect(connection).get_indexes("courts")
+            }
+            for table, record in records.items():
+                assert connection.execute(select(table)).mappings().one() == record
+        transaction.rollback()
 
 
 def test_product_migration_matches_metadata(
@@ -209,9 +272,8 @@ def test_btree_gist_is_available(postgres_engine: Engine) -> None:
     with postgres_engine.connect() as connection:
         extension = connection.execute(
             text(
-                "SELECT default_version, installed_version FROM pg_available_extensions "
+                "SELECT default_version FROM pg_available_extensions "
                 "WHERE name = 'btree_gist'"
             )
         ).one()
         assert extension.default_version
-        assert extension.installed_version is None
