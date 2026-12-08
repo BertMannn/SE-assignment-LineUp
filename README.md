@@ -2,7 +2,7 @@
 
 LineUp is a University of Southern Denmark Software Engineering project. It is designed to connect players with sports activities published by participating venue managers.
 
-LineUp includes a two-tab Expo Go shell, a database-independent FastAPI `GET /health` endpoint, PostgreSQL, Alembic, local HTTPS and automated checks. The backend supports player registration, login, authenticated account lookup and venue selection for managers. Mobile sign-in, activity discovery and publication, enrollment and simulated payments are planned product work. [Project context](docs/PROJECT_CONTEXT.md) · [Requirements](docs/REQUIREMENTS.md) · [Implementation plan](docs/IMPLEMENTATION_PLAN.md)
+LineUp includes Expo player registration, login, SecureStore session restoration and role-specific player and manager shells. The backend supports authenticated account lookup and venue selection for managers, alongside a database-independent health endpoint. Activity discovery and publication, enrollment and simulated payments are planned product work. [Project context](docs/PROJECT_CONTEXT.md) · [Requirements](docs/REQUIREMENTS.md) · [Implementation plan](docs/IMPLEMENTATION_PLAN.md)
 
 ## Architecture and repository
 
@@ -104,7 +104,7 @@ npm.cmd ci --engine-strict
 node node_modules/expo/bin/cli start --go --lan
 ```
 
-Scan Metro's QR code on the same LAN and allow Expo Go local-network access. If Expo Go requests sign-in, use the same account in Expo Go and Expo CLI. Open **Backend health** and tap **Check backend**. Expect **Backend is responding.** Fully close and reopen Expo Go after changing certificate trust. Restart Metro and reload LineUp after editing the public origin.
+Scan Metro's QR code on the same LAN and allow Expo Go local-network access. If Expo Go requests sign-in, use the same Expo account in Expo Go and Expo CLI. In LineUp, **Backend health** remains available before and after signing in. Tap **Check backend** and expect **Backend is responding.** Fully close and reopen Expo Go after changing certificate trust. Restart Metro and reload LineUp after editing the public origin. [Mobile authentication setup](docs/MOBILE_SETUP.md#mobile-authentication-and-session-storage) · [P3.04 iPhone verification](docs/EXPO_HTTPS_VERIFICATION.md#p304-iphone-authentication-verification)
 
 Metro delivers the development bundle. The health probe is a separate connection to Caddy using certificate-validated HTTPS. P2.07 verified both successful HTTPS and rejection with full trust disabled on an **iPhone 17 with iOS 27.2 and Expo Go 58.0.5**. Android physical-device execution, live redirect behavior and device-side hostname mismatch remain unverified. If Android Expo Go cannot trust the local CA, the approved fallback is an Android development build with debug-only CA trust. That fallback is planned. [Mobile setup](docs/MOBILE_SETUP.md) · [P2.07 evidence](docs/EXPO_HTTPS_VERIFICATION.md#expo-go-evidence)
 

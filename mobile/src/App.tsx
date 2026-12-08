@@ -1,7 +1,11 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { fetch } from 'expo/fetch';
+import * as SecureStore from 'expo-secure-store';
 import {
   ActivityIndicator,
+  AppState,
+  KeyboardAvoidingView,
+  Platform,
   Pressable,
   ScrollView,
   StatusBar,
@@ -10,11 +14,24 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import { AuthForm } from './AuthForm';
+import { createAuthApi } from './authApi';
 import { readApiConfig } from './config';
 import { probeHealth, type HealthResult } from './health';
+import { navigationFor, SessionController } from './session';
+import { createSessionStorage } from './sessionStorage';
 
-const tabs = ['Discover', 'Backend health'] as const;
 const config = readApiConfig();
+const origin = config.kind === 'ready' ? config.origin : undefined;
+const storage = createSessionStorage(origin, {
+  get: SecureStore.getItemAsync,
+  set: (key, value) => SecureStore.setItemAsync(key, value, {
+    keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
+  }),
+  remove: SecureStore.deleteItemAsync,
+});
+const controller = new SessionController(createAuthApi(origin, fetch), storage);
+type Tab = 'home' | 'account' | 'health';
 
 function healthMessage(result: HealthResult): string {
   switch (result.kind) {
@@ -32,7 +49,133 @@ function healthMessage(result: HealthResult): string {
 }
 
 export default function App() {
-  const [tab, setTab] = useState<(typeof tabs)[number]>('Discover');
+  const state = useSyncExternalStore(controller.subscribe, controller.getSnapshot);
+  const healthContent = useHealth();
+  const role = navigationFor(state);
+  const [tab, setTab] = useState<Tab>('home');
+  const homeTitle = role === 'player' ? 'Discover' : role === 'venue_manager' ? 'Venue' : 'Sign in';
+  const tabs: { id: Tab; label: string }[] = [{ id: 'home', label: homeTitle }];
+  if (role) tabs.push({ id: 'account', label: 'Account' });
+  tabs.push({ id: 'health', label: 'Backend health' });
+  const selectedTab = tab === 'account' && !role ? 'home' : tab;
+  const submitting = state.kind === 'authenticating';
+
+  useEffect(() => {
+    void controller.restore();
+    const subscription = AppState.addEventListener('change', (next) => {
+      if (next === 'active') controller.foreground();
+    });
+    return () => {
+      subscription.remove();
+      controller.stop();
+    };
+  }, [controller]);
+
+  const signOut = () => {
+    setTab('home');
+    void controller.logout();
+  };
+
+  function content() {
+    if (selectedTab === 'health') return healthContent;
+    switch (state.kind) {
+      case 'unauthenticated':
+      case 'authenticating':
+        return <AuthForm state={state} controller={controller} />;
+      case 'restoring':
+      case 'signing-out':
+        return (
+          <View style={styles.card}>
+            <ActivityIndicator color="#205647" />
+            <Text accessibilityLiveRegion="polite" style={styles.body}>
+              {state.kind === 'restoring' ? 'Checking your session…' : 'Signing out…'}
+            </Text>
+            {state.kind === 'restoring' && <Button title="Sign out" onPress={signOut} />}
+          </View>
+        );
+      case 'restore-error':
+      case 'logout-error':
+        return (
+          <View style={styles.card}>
+            <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={styles.body}>
+              {state.error}
+            </Text>
+            {state.kind === 'restore-error' &&
+              <Button title="Retry session check" onPress={() => void controller.restore()} />}
+            <Button
+              title={state.kind === 'restore-error' ? 'Remove saved session' : 'Retry sign out'}
+              onPress={signOut}
+            />
+          </View>
+        );
+      case 'authenticated':
+        if (selectedTab === 'account') return (
+          <View style={styles.card}>
+            <Text accessibilityRole="header" style={styles.title}>Account</Text>
+            <Text style={styles.body}>{state.account.email}</Text>
+            <Text style={styles.body}>{role === 'player' ? 'Player' : 'Venue manager'}</Text>
+            <Button title="Sign out" onPress={signOut} />
+          </View>
+        );
+        return (
+          <>
+            <Text accessibilityRole="header" style={styles.title}>{homeTitle}</Text>
+            <Text style={styles.body}>
+              {role === 'player' ? 'Activity discovery is pending.' : 'Venue management is pending.'}
+            </Text>
+          </>
+        );
+    }
+  }
+
+  return (
+    <SafeAreaProvider>
+      <SafeAreaView style={styles.screen}>
+        <StatusBar barStyle="dark-content" />
+        <View style={styles.header}>
+          <Text style={styles.wordmark}>LineUp</Text>
+        </View>
+        <KeyboardAvoidingView style={styles.screen} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+          <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+            {content()}
+          </ScrollView>
+          <View accessibilityRole="tablist" style={styles.navigation}>
+            {tabs.map(({ id, label }) => (
+              <Pressable
+                key={id}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: selectedTab === id, disabled: submitting }}
+                disabled={submitting}
+                onPress={() => setTab(id)}
+                style={[styles.tab, selectedTab === id && styles.selected]}
+              >
+                <Text style={styles.tabText}>{label}</Text>
+              </Pressable>
+            ))}
+          </View>
+        </KeyboardAvoidingView>
+      </SafeAreaView>
+    </SafeAreaProvider>
+  );
+}
+
+function Button({ title, onPress, disabled = false }: {
+  title: string; onPress(): void; disabled?: boolean;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ disabled }}
+      disabled={disabled}
+      onPress={onPress}
+      style={[styles.button, disabled && styles.disabled]}
+    >
+      <Text style={styles.buttonText}>{title}</Text>
+    </Pressable>
+  );
+}
+
+function useHealth() {
   const [checking, setChecking] = useState(false);
   const [result, setResult] = useState<HealthResult>();
   const probeInFlight = useRef(false);
@@ -55,56 +198,26 @@ export default function App() {
   }
 
   return (
-    <SafeAreaProvider>
-      <SafeAreaView style={styles.screen}>
-        <StatusBar barStyle="dark-content" />
-        <View style={styles.header}>
-          <Text style={styles.wordmark}>LineUp</Text>
+    <>
+      <Text accessibilityRole="header" style={styles.title}>Backend health</Text>
+      {config.kind !== 'ready' ? (
+        <Text style={styles.body}>
+          {config.kind === 'missing'
+            ? 'Backend URL is missing. Set EXPO_PUBLIC_API_BASE_URL to an HTTPS origin.'
+            : 'Backend URL is invalid. Use an HTTPS origin without a path, query, or credentials.'}
+        </Text>
+      ) : (
+        <View style={styles.card}>
+          {checking && <ActivityIndicator color="#205647" />}
+          <Text accessibilityLiveRegion="polite" style={styles.body}>{probeMessage}</Text>
+          <Button
+            title={result ? 'Retry' : 'Check backend'}
+            disabled={checking}
+            onPress={() => void checkHealth()}
+          />
         </View>
-        <ScrollView contentContainerStyle={styles.content}>
-          <Text accessibilityRole="header" style={styles.title}>
-            {tab}
-          </Text>
-          {tab === 'Discover' ? (
-            <Text style={styles.body}>Activity discovery is pending.</Text>
-          ) : config.kind !== 'ready' ? (
-            <Text style={styles.body}>
-              {config.kind === 'missing'
-                ? 'Backend URL is missing. Set EXPO_PUBLIC_API_BASE_URL to an HTTPS origin.'
-                : 'Backend URL is invalid. Use an HTTPS origin without a path, query, or credentials.'}
-            </Text>
-          ) : (
-            <View style={styles.card}>
-              {checking && <ActivityIndicator color="#205647" />}
-              <Text accessibilityLiveRegion="polite" style={styles.body}>
-                {probeMessage}
-              </Text>
-              <Pressable
-                accessibilityRole="button"
-                disabled={checking}
-                onPress={() => void checkHealth()}
-                style={[styles.button, checking && styles.disabled]}
-              >
-                <Text style={styles.buttonText}>{result ? 'Retry' : 'Check backend'}</Text>
-              </Pressable>
-            </View>
-          )}
-        </ScrollView>
-        <View accessibilityRole="tablist" style={styles.navigation}>
-          {tabs.map((destination) => (
-            <Pressable
-              key={destination}
-              accessibilityRole="tab"
-              accessibilityState={{ selected: tab === destination }}
-              onPress={() => setTab(destination)}
-              style={[styles.tab, tab === destination && styles.selected]}
-            >
-              <Text style={styles.tabText}>{destination}</Text>
-            </Pressable>
-          ))}
-        </View>
-      </SafeAreaView>
-    </SafeAreaProvider>
+      )}
+    </>
   );
 }
 
