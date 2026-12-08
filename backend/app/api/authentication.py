@@ -1,4 +1,6 @@
-from typing import Annotated, Generic, TypeVar
+from collections.abc import Callable
+from typing import Annotated, Generic, Literal, TypeVar
+from uuid import UUID
 
 from fastapi import Depends, Request, Response, Security
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -7,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictStr
 from app.authentication.passwords import MAX_PASSWORD_LENGTH
 from app.authentication.service import Account, Authentication, LoginSession
 
-from .errors import APIError, invalid_token, unavailable
+from .errors import APIError, invalid_token, role_forbidden, unavailable
 
 
 T = TypeVar("T")
@@ -33,16 +35,35 @@ def authentication(request: Request) -> Authentication:
 _bearer = HTTPBearer(auto_error=False)
 
 
-def authenticated_account(
+def verified_token_subject(
     request: Request,
     credentials: Annotated[HTTPAuthorizationCredentials | None, Security(_bearer)],
-) -> Account:
+) -> UUID:
     headers = request.headers.getlist("authorization")
     if not headers:
         raise APIError(401, "AUTH_REQUIRED", "Authentication is required.", challenge="Bearer")
     if credentials is None or len(headers) != 1:
         raise invalid_token()
-    return authentication(request).resolve_account(credentials.credentials.lstrip(" "))
+    return authentication(request).verify_access_token(credentials.credentials.lstrip(" "))
+
+
+def authenticated_account(
+    request: Request, account_id: Annotated[UUID, Depends(verified_token_subject)],
+) -> Account:
+    return authentication(request).resolve_current_account(account_id)
+
+
+def _role_guard(role: Literal["player", "venue_manager"]) -> Callable[[Account], Account]:
+    def guard(account: Annotated[Account, Depends(authenticated_account)]) -> Account:
+        if account.role != role:
+            raise role_forbidden()
+        return account
+
+    return guard
+
+
+require_player = _role_guard("player")
+require_venue_manager = _role_guard("venue_manager")
 
 
 def register(

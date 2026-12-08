@@ -100,8 +100,10 @@ class Authentication:
             raise InvalidCredentials
         return LoginSession(self._tokens.issue(account.id), account)
 
-    def resolve_account(self, token: str) -> Account:
-        account_id = self._tokens.verify(token)
+    def verify_access_token(self, token: str) -> UUID:
+        return self._tokens.verify(token)
+
+    def resolve_current_account(self, account_id: UUID) -> Account:
         with self._sessions() as session:
             user = find_current_account(session, account_id)
             if user is None:

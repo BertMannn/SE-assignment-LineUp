@@ -8,6 +8,7 @@ from .authentication.service import Authentication
 from .authentication.tokens import AccessTokens
 from .config import ConfigurationError, load_settings
 from .data_access.database import create_database_engine, create_session_factory
+from .venue.service import VenueAccess
 
 
 @asynccontextmanager
@@ -15,6 +16,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings = load_settings()
     app.state.settings = settings
     app.state.authentication = None
+    app.state.venue_access = None
     engine = None
     try:
         try:
@@ -24,11 +26,14 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             # Liveness is available even when authentication cannot be configured.
             pass
         else:
-            app.state.authentication = Authentication(create_session_factory(engine), tokens)
+            sessions = create_session_factory(engine)
+            app.state.authentication = Authentication(sessions, tokens)
+            app.state.venue_access = VenueAccess(sessions)
         yield
     finally:
         if engine is not None:
             engine.dispose()
+        del app.state.venue_access
         del app.state.authentication
         del app.state.settings
 
