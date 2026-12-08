@@ -6,6 +6,9 @@ services:
       - APP_ENV=${APP_ENV:-development}
       - DATABASE_URL
       - TEST_DATABASE_URL
+      - JWT_SIGNING_SECRET
+      - JWT_ISSUER
+      - JWT_AUDIENCE
     depends_on:
       db:
         condition: service_healthy

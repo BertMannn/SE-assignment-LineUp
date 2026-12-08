@@ -4,15 +4,32 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 from .api.v1 import router as v1_router
-from .config import load_settings
+from .authentication.service import Authentication
+from .authentication.tokens import AccessTokens
+from .config import ConfigurationError, load_settings
+from .data_access.database import create_database_engine, create_session_factory
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-    app.state.settings = load_settings()
+    settings = load_settings()
+    app.state.settings = settings
+    app.state.authentication = None
+    engine = None
     try:
+        try:
+            tokens = AccessTokens(settings.jwt_settings())
+            engine = create_database_engine(settings.database_url)
+        except ConfigurationError:
+            # Liveness is available even when authentication cannot be configured.
+            pass
+        else:
+            app.state.authentication = Authentication(create_session_factory(engine), tokens)
         yield
     finally:
+        if engine is not None:
+            engine.dispose()
+        del app.state.authentication
         del app.state.settings
 
 

@@ -1,5 +1,5 @@
 from argon2 import PasswordHasher, Type
-from argon2.exceptions import InvalidHashError, VerificationError
+from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatchError
 
 
 MIN_PASSWORD_LENGTH = 15
@@ -31,11 +31,21 @@ def hash_password(password: str) -> str:
     return _hasher.hash(password)
 
 
-def verify_password(password: str, stored_hash: str) -> bool:
+def verify_password(password: str, stored_hash: str | None, *, dummy_hash: str | None = None) -> bool:
     # Login can verify any nonempty candidate within the input bound.
-    if not 1 <= len(password) <= MAX_PASSWORD_LENGTH or not stored_hash.startswith("$argon2id$"):
+    if not 1 <= len(password) <= MAX_PASSWORD_LENGTH:
         return False
-    try:
-        return _hasher.verify(stored_hash, password)
-    except (InvalidHashError, VerificationError, UnicodeError):
-        return False
+    if stored_hash is not None and stored_hash.startswith("$argon2id$"):
+        try:
+            # Only pass LineUp's configured profile to Argon2. A damaged record can
+            # otherwise select its own memory and iteration costs.
+            if not _hasher.check_needs_rehash(stored_hash):
+                return _hasher.verify(stored_hash, password)
+        except (VerifyMismatchError, UnicodeError):
+            return False
+        except (InvalidHashError, VerificationError):
+            pass
+    if dummy_hash is not None:
+        # A match against the dummy hash can never authenticate a caller.
+        verify_password(password, dummy_hash)
+    return False

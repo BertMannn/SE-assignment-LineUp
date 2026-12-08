@@ -23,10 +23,14 @@ Recorded on 3 December 2026 for [P2.01](IMPLEMENTATION_PLAN.md#phase-2--applicat
 | Psycopg with binary extra | 3.3.9 | | |
 | Alembic | 1.20.1 | | |
 | Argon2-cffi | 25.1.0 | | |
+| PyJWT | 2.15.1 | | |
+| email-validator | 2.4.0 | | |
 
 `backend/requirements.in` lists runtime dependencies, and `backend/requirements-dev.in` includes those pins and the test dependencies. Both installs use the same `backend/constraints.txt` resolution. FastAPI selected Starlette 1.10.0 as a transitive dependency. SQLAlchemy uses the explicit `postgresql+psycopg` dialect. The Psycopg binary extra supplies the driver and its native client libraries for the verified platforms. [FastAPI version guidance](https://fastapi.tiangolo.com/deployment/versions/) · [SQLAlchemy PostgreSQL dialect](https://docs.sqlalchemy.org/en/20/dialects/postgresql.html#psycopg) · [Psycopg installation](https://www.psycopg.org/psycopg3/docs/basic/install.html) · [pip constraints](https://pip.pypa.io/en/stable/user_guide/#constraints-files)
 
 P3.01 adds Argon2-cffi and pins its bindings at `26.2.0`, CFFI at `2.1.1` and pycparser at `3.12` in the shared constraints. [Password hashing and provisioning](DATA_ACCESS_SETUP.md#provision-demonstration-data)
+
+P3.02 uses PyJWT without optional extras for HS256, which needs no additional runtime dependency on Python 3.12. The syntax-only email checks use email-validator with its required `dnspython==2.9.2` and existing `idna==3.20` pins. [Authentication setup](DATA_ACCESS_SETUP.md#configure-and-test-authentication) · [PyJWT package](https://pypi.org/project/PyJWT/2.15.1/) · [Email validator package](https://pypi.org/project/email-validator/2.4.0/)
 
 ## Mobile dependencies
 

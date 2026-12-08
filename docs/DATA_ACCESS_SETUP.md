@@ -23,7 +23,7 @@ Revision `0001_identity_venue` is the first product migration. Upgrading again a
 
 The approved contracts specify trimming and lowercasing emails without prescribing whitespace characters or locale. P3.01 removes leading and trailing Unicode White_Space characters, then uses PostgreSQL 18's `pg_unicode_fast` collation for Unicode lowercase on UTF-8. The reusable `normalize_email` helper and the database check evaluate the same expression. Equality and uniqueness use the deterministic `C` collation, so differently composed Unicode strings can remain distinct. The expression performs only trimming and lowercasing. The development and CI Compose files use the same PostgreSQL 18 image. Email syntax validation belongs to the registration flow. [PostgreSQL collation support](https://www.postgresql.org/docs/18/collation.html) · [Approved API contracts](API_CONTRACTS.md)
 
-P3.01 provides partial implementation and supporting evidence for FR-01, FR-03–04, NFR-04, NFR-11, UC-02–03, UC-05 and ADR-002. Its verification covers persistence, hashing and provisioning. Registration, login, account and venue endpoints, authorization checks and mobile authentication over HTTPS are covered by later tasks. [Implementation plan](IMPLEMENTATION_PLAN.md#phase-3--authentication-and-authorization)
+P3.01 provides the persistence, hashing and provisioning used by the P3.02 endpoints. Venue authorization and mobile authentication over HTTPS are covered by later tasks. [Implementation plan](IMPLEMENTATION_PLAN.md#phase-3--authentication-and-authorization)
 
 ## Provision demonstration data
 
@@ -40,6 +40,31 @@ Enter a locally chosen password for each of `manager.harbor@example.test` and `m
 The demo contains Harbor Sports Hall and its badminton court, and Meadow Sports Ground and its football field. The command derives fixed UUIDs from a demo namespace, facility slugs and entity names. One transaction creates missing records and serializes repeated runs. At a reserved UUID, an existing venue must match the seed name and location, and an existing court must match the seed venue, label and kind. Existing contact details, sports and descriptive capacity are preserved. An existing manager must match the seed UUID, email, role and venue. The command reports how many managers it created. New valid passwords supplied for existing matching managers are ignored, even when they differ from the original credentials. Identity or assignment conflicts abort the whole transaction.
 
 The Authentication Module uses `argon2-cffi==25.1.0`, a maintained Python 3.12-compatible Argon2 wrapper with binary bindings. The explicit Argon2id parameters are 19,456 KiB (19 MiB), two iterations and one lane, with a random 16-byte salt per hash and a 32-byte output. These parameters meet OWASP's minimum Argon2id profile while limiting memory per hash in local development and CI. The runtime manifest pins the wrapper and the shared constraints pin its transitive dependencies. [Argon2 implementation](https://pypi.org/project/argon2-cffi/25.1.0/) · [OWASP password storage guidance](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html)
+
+## Configure and test authentication
+
+The API container requires `DATABASE_URL`, `JWT_SIGNING_SECRET`, `JWT_ISSUER` and `JWT_AUDIENCE` for authentication. Use a distinct random signing key for each environment. From the repository root in PowerShell, generate a local key without printing it, set the issuer and audience, and recreate the API container. Keep the key server-side. To reuse it across container recreations, store it in the ignored root `.env` or provide it through the API process environment.
+
+```powershell
+$env:JWT_SIGNING_SECRET = python -c "import secrets; print(secrets.token_hex(32))"
+$env:JWT_ISSUER = 'lineup'
+$env:JWT_AUDIENCE = 'lineup-mobile'
+docker compose up -d --build api
+```
+
+The key is 32 random bytes encoded as 64 hexadecimal characters. Missing or invalid authentication settings return `503 TEMPORARILY_UNAVAILABLE` for otherwise valid registration and login requests and when a Bearer credential requires verification. A missing or malformed authorization header still returns its `401` Bearer challenge. The unversioned `GET /health` remains database-independent and returns `{"status":"ok"}`. The container disables Uvicorn access logging to avoid recording credentials accidentally sent in request URLs.
+
+| Endpoint | Behavior |
+|---|---|
+| `POST /api/v1/auth/register` | Accepts `email` and a 15–128 character password. Returns `201` with the public player account. The transaction inserts the player against the canonical email constraint and returns `409 EMAIL_ALREADY_REGISTERED` on an email collision. |
+| `POST /api/v1/auth/login` | Accepts `email` and a 1–128 character password for either role. Returns the signed JWT session and `Cache-Control: no-store`. Unknown accounts and incorrect passwords receive the same `401 INVALID_CREDENTIALS`. |
+| `GET /api/v1/me` | Returns the public account, including its current role and venue assignment from PostgreSQL. Missing or invalid Bearer credentials receive a `401` with a Bearer challenge. |
+
+Versioned routes use the approved `data` and `error` envelopes. The shared route handler returns fixed English messages and uses declared input names for any validation field details. Registration validates mailbox syntax without DNS checks and accepts the reserved `.test` domain for demonstration accounts. It uses only the canonical email produced by PostgreSQL for identity. Login uses that same PostgreSQL helper, so credential lookup works for previously provisioned addresses. Passwords are verified with their original characters. Verification accepts the LineUp Argon2id profile described above. A randomly generated in-memory dummy hash supplies bounded verification for missing, malformed or unsupported credential records.
+
+PyJWT `2.15.1` uses HS256 with the server-only key for issuance and verification in this single backend. The token carries only `sub` (canonical account UUID), `iss`, `aud` and `exp`. The verifier pins the algorithm, requires the claims, and checks their types. It compares the integer expiry in UTC seconds against the same clock used for issuance and rejects tokens at or after expiry. The original lifetime is 60 minutes. The account must still exist on each protected request, and the token otherwise remains valid until its original expiry under the configured key. [PyJWT API reference](https://pyjwt.readthedocs.io/en/latest/api.html)
+
+Run `bash .github/scripts/check-backend.sh` for isolated HTTP contract tests using generated keys and a verified disposable database. Use certificate-validated HTTPS and disposable credentials for any live local authentication test. P3.02 supplies backend evidence for FR-01, FR-03, NFR-04, NFR-10, UC-02–03 and ADR-001–002. Physical-device authentication over trusted HTTPS remains part of P3.04. [Local HTTPS setup](LOCAL_HTTPS.md) · [API contracts](API_CONTRACTS.md) · [CI checks](CI_CHECKS.md)
 
 ## Run the PostgreSQL integration suite
 

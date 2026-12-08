@@ -1,0 +1,121 @@
+import logging
+from collections.abc import Awaitable, Callable
+
+from fastapi import Request, Response
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from fastapi.routing import APIRoute
+from pydantic import BaseModel
+from sqlalchemy.exc import DisconnectionError, OperationalError, TimeoutError
+from starlette.exceptions import HTTPException
+
+from app.authentication.passwords import InvalidPassword
+from app.authentication.service import EmailAlreadyRegistered, InvalidCredentials, InvalidEmail
+from app.authentication.tokens import InvalidToken
+from app.data_access.database import DatabaseConnectionError
+
+
+_logger = logging.getLogger(__name__)
+
+
+class ErrorBody(BaseModel):
+    code: str
+    message: str
+    fields: dict[str, str] | None = None
+
+
+class ErrorResponse(BaseModel):
+    error: ErrorBody
+
+
+class APIError(Exception):
+    def __init__(
+        self, status: int, code: str, message: str, *, fields: dict[str, str] | None = None,
+        challenge: str | None = None,
+    ) -> None:
+        self.status = status
+        self.code = code
+        self.message = message
+        self.fields = fields
+        self.challenge = challenge
+
+    def response(self) -> JSONResponse:
+        error = ErrorBody(code=self.code, message=self.message, fields=self.fields)
+        headers = {"WWW-Authenticate": self.challenge} if self.challenge else None
+        return JSONResponse(
+            ErrorResponse(error=error).model_dump(exclude_none=True),
+            status_code=self.status, headers=headers,
+        )
+
+
+def validation_error(fields: dict[str, str] | None = None) -> APIError:
+    return APIError(422, "VALIDATION_ERROR", "Check the request input.", fields=fields or None)
+
+
+def unavailable() -> APIError:
+    return APIError(503, "TEMPORARILY_UNAVAILABLE", "The service is temporarily unavailable.")
+
+
+def invalid_token() -> APIError:
+    return APIError(
+        401, "INVALID_TOKEN", "The access token is invalid.", challenge='Bearer error="invalid_token"'
+    )
+
+
+def malformed_json() -> APIError:
+    return APIError(400, "MALFORMED_JSON", "The request body is not valid JSON.")
+
+
+def internal_error() -> APIError:
+    _logger.error("An unexpected error occurred while handling a versioned API request.")
+    return APIError(500, "INTERNAL_ERROR", "An unexpected error occurred.")
+
+
+class VersionedRoute(APIRoute):
+    """Translate versioned request failures without serializing inputs or exceptions."""
+
+    def get_route_handler(self) -> Callable[[Request], Awaitable[Response]]:
+        handler = super().get_route_handler()
+        body_type = self.body_field.field_info.annotation if self.body_field else None
+        public_fields = (
+            body_type.model_fields
+            if isinstance(body_type, type) and issubclass(body_type, BaseModel)
+            else {}
+        )
+
+        async def route(request: Request) -> Response:
+            try:
+                return await handler(request)
+            except APIError as error:
+                return error.response()
+            except RequestValidationError as error:
+                if any(issue["type"] == "json_invalid" for issue in error.errors()):
+                    return malformed_json().response()
+                fields = {
+                    field: "Enter a valid value."
+                    for issue in error.errors()
+                    if issue["type"] != "extra_forbidden"
+                    and len(issue["loc"]) > 1 and issue["loc"][0] == "body"
+                    and (field := issue["loc"][1]) in public_fields
+                }
+                return validation_error(fields).response()
+            except HTTPException as error:
+                if error.status_code == 400:
+                    return malformed_json().response()
+                return internal_error().response()
+            except InvalidEmail:
+                return validation_error({"email": "Enter a valid email address."}).response()
+            except InvalidPassword:
+                return validation_error({"password": "Enter a valid password."}).response()
+            except EmailAlreadyRegistered:
+                return APIError(409, "EMAIL_ALREADY_REGISTERED", "That email is already registered.").response()
+            except InvalidCredentials:
+                return APIError(401, "INVALID_CREDENTIALS", "Email or password is incorrect.").response()
+            except InvalidToken:
+                return invalid_token().response()
+            except (DatabaseConnectionError, DisconnectionError, OperationalError, TimeoutError):
+                return unavailable().response()
+            except Exception:
+                return internal_error().response()
+
+        return route
