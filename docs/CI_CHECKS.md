@@ -30,6 +30,8 @@ The maintenance follow-up pins Expo `58.1.2`, SecureStore `58.0.4`, and React Na
 
 The maintenance verification passed `npm ci --engine-strict`, TypeScript, the online Expo compatibility check, the installed peer dependency check, and all 61 mobile tests with zero skips. The Metro exports produced Hermes bundles for iOS and Android. The PostgreSQL-backed CI suite passed all 437 tests, including 245 integration cases, with warnings treated as errors and zero skips. The mobile audit returned the same three moderate entries on the `@expo/fingerprint` and `minimatch` dependency path as the original lockfile. [Audit evidence](#mobile-dependency-audit)
 
+Final local P5.02 verification passed 467 backend tests, including 273 PostgreSQL cases, with warnings treated as errors and zero skips. The 28 added PostgreSQL cases and two unit tests cover the discovery contract and read consistency, including rejection of repeated sport filters. Fresh pinned backend installs passed `pip check`, and the disposable runtime excluded test dependencies and returned HTTP 200 with `{"status":"ok"}` from `GET /health`. The frozen mobile install, TypeScript, the exact online Expo compatibility check, and all 61 mobile tests passed with zero skips. [P5.02 evidence](TESTING.md#p502-discovery-contract)
+
 ## Reproduce the mobile job
 
 With the project's pinned Node.js and npm versions active, run these checks from the repository root in PowerShell.

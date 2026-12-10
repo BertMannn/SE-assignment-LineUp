@@ -1,13 +1,14 @@
 from collections.abc import Iterator, Sequence
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
-from typing import Literal
+from typing import Literal, cast
 from uuid import UUID
 
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from app.data_access.activities import (
-    add_activity, lock_activities, overlap_candidates, read_availability_facts, read_locked_activity,
+    DiscoveryFacts, add_activity, lock_activities, overlap_candidates, read_availability_facts,
+    read_discovery_facts, read_locked_activity,
 )
 from app.data_access.models import Activity
 from app.data_access.venues import lock_court_for_publication
@@ -19,6 +20,11 @@ from .schedule import validate_activity_schedule
 
 
 EnrollmentAvailability = Literal["cancelled", "closed", "payment_processing", "full", "available"]
+ConfirmationStatus = Literal["pending", "payment_processing", "confirmed", "cancelled"]
+
+
+class ActivityNotFound(LookupError):
+    """The UUID does not identify a published activity."""
 
 
 @dataclass(frozen=True)
@@ -41,6 +47,60 @@ class ActivitySchedule:
 
     def validate(self) -> None:
         validate_activity_schedule(**asdict(self))
+
+
+@dataclass(frozen=True)
+class ActivityDetails:
+    id: UUID
+    venue: VenueSummary
+    court: CourtSummary
+    schedule: ActivitySchedule
+    confirmation_status: ConfirmationStatus
+    availability: ActivityAvailability
+
+
+class ActivityDiscovery:
+    def __init__(self, sessions: sessionmaker[Session]) -> None:
+        self._sessions = sessions
+
+    def list_available(self, sport: str | None) -> list[ActivityDetails]:
+        with self._sessions() as session:
+            available = []
+            for facts in read_discovery_facts(session, sport=sport):
+                details = _discovery_details(facts)
+                if details.availability.enrollment_availability == "available":
+                    available.append(details)
+            return available
+
+    def get(self, activity_id: UUID) -> ActivityDetails:
+        with self._sessions() as session:
+            facts = read_discovery_facts(session, activity_id=activity_id)
+            if not facts:
+                raise ActivityNotFound
+            row, = facts
+            return _discovery_details(row)
+
+
+def _discovery_details(facts: DiscoveryFacts) -> ActivityDetails:
+    activity = facts.activity
+    return ActivityDetails(
+        id=activity.id,
+        venue=VenueSummary(facts.venue_id, facts.venue_name, facts.venue_location),
+        court=CourtSummary(facts.court_id, facts.court_label, cast(Literal["court", "field"], facts.court_kind)),
+        schedule=ActivitySchedule(
+            sport=activity.sport, starts_at=activity.starts_at, ends_at=activity.ends_at,
+            enrollment_deadline_at=activity.enrollment_deadline_at,
+            cancellation_deadline_at=activity.cancellation_deadline_at,
+            minimum_participants=activity.minimum_participants, maximum_participants=activity.maximum_participants,
+            price_minor=activity.price_minor,
+        ),
+        confirmation_status=cast(ConfirmationStatus, activity.confirmation_state),
+        availability=derive_activity_availability(
+            confirmation_state=activity.confirmation_state, enrollment_deadline_at=activity.enrollment_deadline_at,
+            maximum_participants=activity.maximum_participants, participant_count=facts.participant_count,
+            checked_at=facts.checked_at,
+        ),
+    )
 
 
 def lock_publication_facility(
