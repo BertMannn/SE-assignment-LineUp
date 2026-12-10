@@ -36,15 +36,15 @@ P3.02 uses PyJWT without optional extras for HS256, which needs no additional ru
 
 | Stable Expo SDK | Expo package | Minimum Node on the 22 line | Pinned Node | React Native | React | TypeScript | React types |
 |---|---|---|---|---|---|---|---|
-| 58 | 58.1.1 | 22.13.x | 22.23.5 | 0.88.1 | 19.3.0 | 6.0.3 | 19.3.0 |
+| 58 | 58.1.2 | 22.13.x | 22.23.5 | 0.88.2 | 19.3.0 | 6.0.3 | 19.3.0 |
 
-Expo's SDK matrix specifies React Native 0.88, React 19.3.0, iOS 16.4 or newer, and Android 7 or newer. The exact React Native and TypeScript versions follow Expo's SDK 58 TypeScript template. Node 22.23.5 is a released LTS patch on the supported Node line. The install used the mobile manifest and npm lockfile. P2.05 will use these as the dependency baseline for the app. [Expo SDK matrix](https://docs.expo.dev/versions/latest/#each-expo-sdk-version-depends-on-a-react-native-version) · [SDK 58 TypeScript template](https://github.com/expo/expo/blob/sdk-58/templates/expo-template-blank-typescript/package.json) · [Node.js 22.23.5 release](https://nodejs.org/en/blog/release/v22.23.5/)
+Expo's SDK matrix specifies React Native 0.88, React 19.3.0, iOS 16.4 or newer, and Android 7 or newer. P2.01 established the dependency baseline from Expo's SDK 58 TypeScript template. The P5.01 maintenance update aligns the Expo and React Native patches with the SDK 58 compatibility check. Node 22.23.5 is a released LTS patch on the supported Node line. [Expo SDK matrix](https://docs.expo.dev/versions/v58.0.0/#each-expo-sdk-version-depends-on-a-react-native-version) · [SDK 58 TypeScript template](https://github.com/expo/expo/blob/sdk-58/templates/expo-template-blank-typescript/package.json) · [Node.js 22.23.5 release](https://nodejs.org/en/blog/release/v22.23.5/)
 
 The demo iPhone's owner reported iOS 27.2 and Expo Go 58.0.5. The App Store version history identifies that build as supporting SDK 58. Those versions match the published requirements. P2.05 verified LineUp launch and navigation, and P2.07 verified trusted HTTPS on the iPhone 17. Android remains supported by the selected SDK, with physical-device verification pending. [P2.05 device evidence](MOBILE_SETUP.md#physical-device-evidence) · [P2.07 device evidence](EXPO_HTTPS_VERIFICATION.md#expo-go-evidence) · [Expo Go on the App Store](https://apps.apple.com/dk/app/expo-go/id982107779)
 
 ## Reproduce the dependency checks
 
-P3.04 adds Expo SDK 58's SecureStore package, declared as `~58.0.3` and locked to `58.0.3`. Expo Go includes the native module. The standalone config plugin keeps the Android backup exclusion and opts out of the Face ID permission prompt. The iPhone run verified restoration after an Expo Go 58.0.5 restart. [Expo SDK 58 SecureStore](https://docs.expo.dev/versions/v58.0.0/sdk/securestore/) · [P3.04 physical-device evidence](EXPO_HTTPS_VERIFICATION.md#p304-device-evidence)
+P3.04 added Expo SDK 58's SecureStore package at 58.0.3. The P5.01 maintenance update pins it to 58.0.4. Expo Go includes the native module. The standalone config plugin keeps the Android backup exclusion and opts out of the Face ID permission prompt. The P3.04 iPhone run verified restoration after an Expo Go 58.0.5 restart. [Expo SDK 58 SecureStore](https://docs.expo.dev/versions/v58.0.0/sdk/securestore/) · [P3.04 physical-device evidence](EXPO_HTTPS_VERIFICATION.md#p304-device-evidence)
 
 From the repository root in PowerShell, with Python 3.12, Node.js 22.23.5 and npm 11.17.0 available:
 
