@@ -1,11 +1,45 @@
 from collections.abc import Sequence
 from datetime import UTC, datetime
+from typing import NamedTuple
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import DateTime, and_, func, literal_column, select
 from sqlalchemy.orm import Session
 
-from .models import Activity
+from .models import Activity, Enrollment
+
+
+class ActivityAvailabilityFacts(NamedTuple):
+    activity_id: UUID
+    confirmation_state: str
+    enrollment_deadline_at: datetime
+    maximum_participants: int
+    participant_count: int
+    checked_at: datetime
+
+
+def read_availability_facts(
+    session: Session, activity_ids: Sequence[UUID],
+) -> list[ActivityAvailabilityFacts]:
+    if not activity_ids:
+        return []
+
+    # Keep the fixed predicate visible to PostgreSQL when using a generic plan.
+    holding_place = literal_column("'holding_place'")
+    statement = (
+        select(
+            Activity.id, Activity.confirmation_state, Activity.enrollment_deadline_at,
+            Activity.maximum_participants, func.count(Enrollment.activity_id),
+            func.statement_timestamp(type_=DateTime(timezone=True)),
+        )
+        .outerjoin(Enrollment, and_(
+            Enrollment.activity_id == Activity.id, Enrollment.participation_state == holding_place,
+        ))
+        .where(Activity.id.in_(activity_ids))
+        .group_by(Activity.id)
+        .execution_options(autoflush=False)
+    )
+    return [ActivityAvailabilityFacts(*row) for row in session.execute(statement)]
 
 
 def overlap_candidates(

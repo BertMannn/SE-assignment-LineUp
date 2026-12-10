@@ -1,12 +1,14 @@
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from dataclasses import asdict, dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Literal
 from uuid import UUID
 
 from sqlalchemy.orm import Session
 
-from app.data_access.activities import add_activity, lock_activities, overlap_candidates, read_locked_activity
+from app.data_access.activities import (
+    add_activity, lock_activities, overlap_candidates, read_availability_facts, read_locked_activity,
+)
 from app.data_access.models import Activity
 from app.data_access.venues import lock_court_for_publication
 from app.venue.service import (
@@ -17,6 +19,13 @@ from .schedule import validate_activity_schedule
 
 
 EnrollmentAvailability = Literal["cancelled", "closed", "payment_processing", "full", "available"]
+
+
+@dataclass(frozen=True)
+class ActivityAvailability:
+    participant_count: int
+    remaining_capacity: int
+    enrollment_availability: EnrollmentAvailability
 
 
 @dataclass(frozen=True)
@@ -70,15 +79,43 @@ def insert_pending_activity(
     return activity
 
 
-def enrollment_availability(
-    activity: Activity, *, participant_count: int, checked_at: datetime,
-) -> EnrollmentAvailability:
-    if activity.confirmation_state == "cancelled":
-        return "cancelled"
-    if activity.enrollment_deadline_at <= checked_at:
-        return "closed"
-    if activity.confirmation_state == "payment_processing":
-        return "payment_processing"
-    if participant_count >= activity.maximum_participants:
-        return "full"
-    return "available"
+def derive_activity_availability(
+    *, confirmation_state: str, enrollment_deadline_at: datetime, maximum_participants: int,
+    participant_count: int, checked_at: datetime,
+) -> ActivityAvailability:
+    if enrollment_deadline_at.utcoffset() is None or checked_at.utcoffset() is None:
+        raise ValueError("Availability requires timezone-aware timestamps.")
+
+    # Preserve a negative remainder if persisted data exceeds the activity limit.
+    remaining_capacity = maximum_participants - participant_count
+    availability: EnrollmentAvailability
+    if confirmation_state == "cancelled":
+        availability = "cancelled"
+    elif checked_at.astimezone(UTC) >= enrollment_deadline_at.astimezone(UTC):
+        availability = "closed"
+    elif confirmation_state == "payment_processing":
+        availability = "payment_processing"
+    elif remaining_capacity <= 0:
+        availability = "full"
+    else:
+        availability = "available"
+    return ActivityAvailability(participant_count, remaining_capacity, availability)
+
+
+def read_activity_availability(
+    session: Session, activity_ids: Sequence[UUID], *, checked_at: datetime | None = None,
+) -> dict[UUID, ActivityAvailability]:
+    """Project stored activities from one snapshot without flushing caller changes."""
+    if checked_at is not None and checked_at.utcoffset() is None:
+        raise ValueError("Availability requires a timezone-aware reference time.")
+
+    return {
+        facts.activity_id: derive_activity_availability(
+            confirmation_state=facts.confirmation_state,
+            enrollment_deadline_at=facts.enrollment_deadline_at,
+            maximum_participants=facts.maximum_participants,
+            participant_count=facts.participant_count,
+            checked_at=facts.checked_at if checked_at is None else checked_at,
+        )
+        for facts in read_availability_facts(session, activity_ids)
+    }

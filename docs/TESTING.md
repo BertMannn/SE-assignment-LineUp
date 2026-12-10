@@ -47,3 +47,14 @@ Source: REQUIREMENTS.md (report version 15, Sections 4–5), ARCHITECTURE.md and
 ## Evidence and traceability
 
 Record requirement ID, use case, test ID, setup, expected result, actual result, evidence and status. Mark not implemented/not tested explicitly. Use deterministic simulated payments, not real financial transactions. Record actual environment and workload for non-functional tests. The scenarios above are a starting backlog, not exhaustive coverage or test results.
+
+### P5.01 availability data
+
+| Trace | Automated evidence | Later acceptance coverage |
+|---|---|---|
+| FR-13, FR-17, UC-04 | PostgreSQL batch projection supplies activity-wide counts, remaining capacity and availability. Publication uses the same projection. | Discovery HTTP and mobile flows in P5.02–P5.03. |
+| FR-18, FR-27 | PostgreSQL checks the selected method belongs to the player, opaque reference uniqueness, and restrictive deletion. | Simulated registration in P6.01 and authenticated enrollment guards in P6.02. |
+| FR-19, FR-20, FR-21, NFR-06, ADR-002 | PostgreSQL verifies duplicate held-place rejection, including independent concurrent transactions, terminal history, capacity boundaries, count release and caller rollback. Alembic tests verify the revision, metadata and preservation of existing data. | Concurrent admission for the last place and full join transaction acceptance in later enrollment tasks. |
+| FR-25, FR-44, FR-51 | Unit and PostgreSQL tests cover the inclusive cutoff, precedence, equivalent offsets and activity state preservation on reads. | Enrollment rejection at the guards in P6.02 and periodic deadline processing in P8.02. |
+
+The focused tests are `backend/tests/integration/test_availability_data.py`, the Alembic checks in `backend/tests/integration/test_postgres.py`, and the availability cases in `backend/tests/test_publication.py`. [Local verification](CI_CHECKS.md#reproduce-the-backend-job) · [Implementation plan](IMPLEMENTATION_PLAN.md#phase-5--activity-discovery)

@@ -1,16 +1,14 @@
 from dataclasses import dataclass
 from time import sleep
-from typing import Literal
 from uuid import UUID, uuid4
 
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.activity.service import (
-    ActivitySchedule, EnrollmentAvailability, affected_activities, enrollment_availability,
-    insert_pending_activity, lock_publication_facility,
+    ActivityAvailability, ActivitySchedule, affected_activities, insert_pending_activity,
+    lock_publication_facility, read_activity_availability,
 )
-from app.data_access.activities import database_clock
 from app.data_access.database import DatabaseConnectionError
 from app.enrollment.service import expire_unconfirmed_activity
 from app.venue.service import CourtSummary, VenueSummary
@@ -26,8 +24,7 @@ class PublishedActivity:
     venue: VenueSummary
     court: CourtSummary
     schedule: ActivitySchedule
-    availability: EnrollmentAvailability
-    participant_count: Literal[0] = 0
+    availability: ActivityAvailability
 
 
 class ActivityPublication:
@@ -46,11 +43,9 @@ class ActivityPublication:
                     for existing in affected_activities(session, court_id, schedule):
                         expire_unconfirmed_activity(session, existing)
                     session.flush()  # Release expired reservations before inserting the new slot.
-                    activity = insert_pending_activity(session, activity_id, court_id, schedule)
+                    insert_pending_activity(session, activity_id, court_id, schedule)
                     session.flush()
-                    availability = enrollment_availability(
-                        activity, participant_count=0, checked_at=database_clock(session),
-                    )
+                    availability = read_activity_availability(session, [activity_id])[activity_id]
                 return PublishedActivity(activity_id, venue, court, schedule, availability)
             except DBAPIError as error:
                 state = getattr(error.orig, "sqlstate", None)

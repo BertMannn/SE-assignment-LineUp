@@ -20,7 +20,7 @@ The React Native and TypeScript client calls a layered FastAPI backend. Synchron
 ## Prerequisites
 
 - Git, Windows PowerShell, Docker Desktop with WSL2 and Linux containers, and Docker Compose v2 with `up --wait`. Start Docker Desktop before running Compose.
-- Node.js **22.23.5** and npm **11.17.0**. Install that Node patch with your installer or version manager, then install the pinned npm under that Node installation. The app uses Expo SDK **58** (`expo` **58.1.1**), React Native **0.88.1**, React **19.3.0** and TypeScript **6.0.3**.
+- Node.js **22.23.5** and npm **11.17.0**. Install that Node patch with your installer or version manager, then install the pinned npm under that Node installation. The app uses Expo SDK **58** (`expo` **58.1.2**), React Native **0.88.2**, React **19.3.0** and TypeScript **6.0.3**.
 - For the device check, Expo Go with SDK 58 support and a phone on the same trusted LAN as the host.
 - For the documented host TLS probe and public certificate conversion, install host Python **3.12** with the Windows `py` launcher. Compose supplies Python **3.12.16** (`python:3.12.16-slim-trixie`), PostgreSQL **18** (`postgres:18-trixie`, patch updates on pull) and Caddy **2.11.9** (`caddy:2.11.9-alpine`). Host Python packages and a host PostgreSQL server are optional for development.
 - Git Bash and OpenSSL are used by the full backend verification script. Git for Windows supplies both. [Toolchain and dependency pins](docs/TOOLCHAIN.md)

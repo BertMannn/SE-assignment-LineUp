@@ -464,17 +464,17 @@ async def test_aborted_transaction_retried_in_a_fresh_session(
     client, facilities, migrated_database, monkeypatch, condition, failures, status, attempts,
 ) -> None:
     seen = []
-    original_clock = publication.database_clock
+    original_read = publication.read_activity_availability
 
-    def clock(session: Session) -> datetime:
+    def read_availability(session: Session, activity_ids):
         seen.append(session)
         if len(seen) <= failures:
             session.connection().exec_driver_sql(
                 f"DO $$ BEGIN RAISE {condition} USING MESSAGE = 'synthetic diagnostic'; END $$"
             )
-        return original_clock(session)
+        return original_read(session, activity_ids)
 
-    monkeypatch.setattr(publication, "database_clock", clock)
+    monkeypatch.setattr(publication, "read_activity_availability", read_availability)
     response = await publish(client, facilities)
     assert response.status_code == status
     assert len(set(seen)) == attempts
@@ -512,7 +512,7 @@ async def test_retry_reevaluates_authority_after_rolling_back_expiry(
 ) -> None:
     expired = seed_activity(migrated_database, facilities.court, "pending", START - timedelta(days=36500))
 
-    def abort(session: Session) -> None:
+    def abort(session: Session, _activity_ids) -> None:
         session.connection().exec_driver_sql("DO $$ BEGIN RAISE serialization_failure; END $$")
 
     def reassign(_delay: float) -> None:
@@ -521,7 +521,7 @@ async def test_retry_reevaluates_authority_after_rolling_back_expiry(
             connection.execute(update(User).where(User.id == facilities.manager)
                                .values(authorized_venue_id=facilities.other_venue))
 
-    monkeypatch.setattr(publication, "database_clock", abort)
+    monkeypatch.setattr(publication, "read_activity_availability", abort)
     monkeypatch.setattr(publication, "sleep", reassign)
     response = await publish(client, facilities)
     assert (response.status_code, response.json()["error"]["code"]) == (404, "COURT_NOT_FOUND")
