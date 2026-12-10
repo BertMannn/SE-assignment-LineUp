@@ -22,6 +22,10 @@ Final local P4.01 verification passed 311 backend tests, including 144 PostgreSQ
 
 Final local P4.02 verification passed 397 backend tests, including 218 PostgreSQL cases, with zero skips. The publication tests cover the HTTP contract, current venue authority, court-first and UUID-ordered locking, concurrent requests, partial expiry, atomic rollback, and retries. The frozen mobile install, TypeScript, Expo compatibility and all 38 mobile tests passed again. [Publication setup](DATA_ACCESS_SETUP.md#publish-an-activity)
 
+Final local P5.01 verification passed 437 backend tests, including 245 PostgreSQL cases, with warnings treated as errors and zero skips. The suite covers P4 publication regressions, the availability migration round trip and metadata check, database integrity rules, concurrent duplicate held-insert rejection, capacity and deadline boundaries, and read-only availability. Two unit cases verify that the batch read rejects naive reference times before querying. Fresh pinned runtime and test dependency installs passed `pip check`. A disposable runtime excluded the test dependencies and returned HTTP 200 from live `GET /health`. [P5.01 traceability](TESTING.md#p501-availability-data)
+
+At final review, the frozen mobile install, TypeScript check, and all 61 mobile tests passed with zero skips. The online Expo compatibility check exited with status 1. Its SDK 58 compatibility data expects `expo` `~58.1.2`, `expo-secure-store` `~58.0.4`, and `react-native` `0.88.2`. The frozen versions satisfy the dependency ranges bundled with Expo `58.1.1`. The project pins and lockfile retain the approved versions.
+
 ## Reproduce the mobile job
 
 With the project's pinned Node.js and npm versions active, run these checks from the repository root in PowerShell.

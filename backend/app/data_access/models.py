@@ -2,8 +2,8 @@ from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy import (
-    BigInteger, CheckConstraint, DateTime, ForeignKey, Index, Integer, Text, UniqueConstraint,
-    func, text,
+    BigInteger, CheckConstraint, DateTime, ForeignKey, ForeignKeyConstraint, Index, Integer, Text,
+    UniqueConstraint, func, text,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, ExcludeConstraint
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column
@@ -138,3 +138,56 @@ class Activity(Base):
             postgresql_where=text("confirmation_state IN ('pending', 'payment_processing')"),
         ),
     )
+
+
+class PaymentMethod(Base):
+    __tablename__ = "payment_methods"
+    __table_args__ = (
+        UniqueConstraint("provider_reference", name="uq_payment_methods_provider_reference"),
+        UniqueConstraint("id", "player_id", name="uq_payment_methods_id_player_id"),
+        Index("ix_payment_methods_player_id", "player_id"),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    player_id: Mapped[UUID] = mapped_column(
+        ForeignKey("users.id", name="fk_payment_methods_player", ondelete="RESTRICT")
+    )
+    provider_reference: Mapped[str] = mapped_column(Text)
+    registered_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class Enrollment(Base):
+    __tablename__ = "enrollments"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["payment_method_id", "player_id"], ["payment_methods.id", "payment_methods.player_id"],
+            name="fk_enrollments_payment_method_owner", ondelete="RESTRICT",
+        ),
+        CheckConstraint(
+            "participation_state IN ('holding_place', 'cancelled_by_player', "
+            "'removed_for_payment_failure', 'cancelled_by_activity')",
+            name="ck_enrollments_participation_state",
+        ),
+        CheckConstraint(
+            "(participation_state = 'holding_place' AND ended_at IS NULL) OR "
+            "(participation_state <> 'holding_place' AND ended_at IS NOT NULL AND ended_at >= accepted_at)",
+            name="ck_enrollments_participation_timestamps",
+        ),
+        Index(
+            "uq_enrollments_held_activity_player", "activity_id", "player_id",
+            unique=True, postgresql_where=text("participation_state = 'holding_place'"),
+        ),
+        Index("ix_enrollments_player_accepted_at", "player_id", "accepted_at"),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    activity_id: Mapped[UUID] = mapped_column(
+        ForeignKey("activities.id", name="fk_enrollments_activity", ondelete="RESTRICT")
+    )
+    player_id: Mapped[UUID] = mapped_column(
+        ForeignKey("users.id", name="fk_enrollments_player", ondelete="RESTRICT")
+    )
+    payment_method_id: Mapped[UUID]
+    participation_state: Mapped[str] = mapped_column(Text)
+    accepted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

@@ -100,8 +100,9 @@ def publish_activity(
     published = service.publish(account_id, body.court_id, body.schedule())
     return Success[ActivityResponse](data=ActivityResponse(
         id=published.id, venue=published.venue, court=published.court,
-        participant_count=published.participant_count,
-        remaining_capacity=published.schedule.maximum_participants - published.participant_count,
-        currency="DKK", confirmation_status="pending", enrollment_availability=published.availability,
+        participant_count=published.availability.participant_count,
+        remaining_capacity=published.availability.remaining_capacity,
+        currency="DKK", confirmation_status="pending",
+        enrollment_availability=published.availability.enrollment_availability,
         **asdict(published.schedule),
     ))
