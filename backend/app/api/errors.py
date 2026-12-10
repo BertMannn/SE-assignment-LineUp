@@ -10,6 +10,7 @@ from sqlalchemy.exc import DisconnectionError, OperationalError, TimeoutError
 from starlette.exceptions import HTTPException
 
 from app.activity.schedule import ActivityValidationError
+from app.activity.service import ActivityNotFound
 from app.authentication.passwords import InvalidPassword
 from app.authentication.service import EmailAlreadyRegistered, InvalidCredentials, InvalidEmail
 from app.authentication.tokens import InvalidToken
@@ -126,6 +127,8 @@ class VersionedRoute(APIRoute):
                 return APIError(403, "VENUE_ACCESS_DENIED", "No authorized venue is available.").response()
             except CourtNotFound:
                 return APIError(404, "COURT_NOT_FOUND", "Court not found.").response()
+            except ActivityNotFound:
+                return APIError(404, "ACTIVITY_NOT_FOUND", "Activity not found.").response()
             except CourtTimeConflict:
                 return APIError(
                     409, "COURT_TIME_CONFLICT", "This court already has an activity in that time slot."

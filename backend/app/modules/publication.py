@@ -1,4 +1,3 @@
-from dataclasses import dataclass
 from time import sleep
 from uuid import UUID, uuid4
 
@@ -6,32 +5,22 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.activity.service import (
-    ActivityAvailability, ActivitySchedule, affected_activities, insert_pending_activity,
+    ActivityDetails, ActivitySchedule, affected_activities, insert_pending_activity,
     lock_publication_facility, read_activity_availability,
 )
 from app.data_access.database import DatabaseConnectionError
 from app.enrollment.service import expire_unconfirmed_activity
-from app.venue.service import CourtSummary, VenueSummary
 
 
 class CourtTimeConflict(Exception):
     """The court slot is already reserved."""
 
 
-@dataclass(frozen=True)
-class PublishedActivity:
-    id: UUID
-    venue: VenueSummary
-    court: CourtSummary
-    schedule: ActivitySchedule
-    availability: ActivityAvailability
-
-
 class ActivityPublication:
     def __init__(self, sessions: sessionmaker[Session]) -> None:
         self._sessions = sessions
 
-    def publish(self, account_id: UUID, court_id: UUID, schedule: ActivitySchedule) -> PublishedActivity:
+    def publish(self, account_id: UUID, court_id: UUID, schedule: ActivitySchedule) -> ActivityDetails:
         schedule.validate()
         activity_id = uuid4()
         # Retry only failures for which PostgreSQL guarantees transaction abort.
@@ -46,7 +35,7 @@ class ActivityPublication:
                     insert_pending_activity(session, activity_id, court_id, schedule)
                     session.flush()
                     availability = read_activity_availability(session, [activity_id])[activity_id]
-                return PublishedActivity(activity_id, venue, court, schedule, availability)
+                return ActivityDetails(activity_id, venue, court, schedule, "pending", availability)
             except DBAPIError as error:
                 state = getattr(error.orig, "sqlstate", None)
                 diagnostic = getattr(error.orig, "diag", None)

@@ -3,10 +3,10 @@ from datetime import UTC, datetime
 from typing import NamedTuple
 from uuid import UUID
 
-from sqlalchemy import DateTime, and_, func, literal_column, select
+from sqlalchemy import DateTime, Select, and_, func, literal_column, select
 from sqlalchemy.orm import Session
 
-from .models import Activity, Enrollment
+from .models import Activity, Court, Enrollment, Venue
 
 
 class ActivityAvailabilityFacts(NamedTuple):
@@ -18,28 +18,65 @@ class ActivityAvailabilityFacts(NamedTuple):
     checked_at: datetime
 
 
+class DiscoveryFacts(NamedTuple):
+    activity: Activity
+    venue_id: UUID
+    venue_name: str
+    venue_location: str
+    court_id: UUID
+    court_label: str
+    court_kind: str
+    participant_count: int
+    checked_at: datetime
+
+
+def _with_availability(statement: Select) -> Select:
+    # Keep the fixed predicate visible to PostgreSQL when using a generic plan.
+    holding_place = literal_column("'holding_place'")
+    return (
+        statement.add_columns(
+            func.count(Enrollment.activity_id),
+            func.statement_timestamp(type_=DateTime(timezone=True)),
+        )
+        .outerjoin_from(Activity, Enrollment, and_(
+            Enrollment.activity_id == Activity.id, Enrollment.participation_state == holding_place,
+        ))
+        .group_by(Activity.id)
+        .execution_options(autoflush=False)
+    )
+
+
 def read_availability_facts(
     session: Session, activity_ids: Sequence[UUID],
 ) -> list[ActivityAvailabilityFacts]:
     if not activity_ids:
         return []
 
-    # Keep the fixed predicate visible to PostgreSQL when using a generic plan.
-    holding_place = literal_column("'holding_place'")
-    statement = (
-        select(
-            Activity.id, Activity.confirmation_state, Activity.enrollment_deadline_at,
-            Activity.maximum_participants, func.count(Enrollment.activity_id),
-            func.statement_timestamp(type_=DateTime(timezone=True)),
-        )
-        .outerjoin(Enrollment, and_(
-            Enrollment.activity_id == Activity.id, Enrollment.participation_state == holding_place,
-        ))
-        .where(Activity.id.in_(activity_ids))
-        .group_by(Activity.id)
-        .execution_options(autoflush=False)
-    )
+    statement = _with_availability(select(
+        Activity.id, Activity.confirmation_state, Activity.enrollment_deadline_at,
+        Activity.maximum_participants,
+    )).where(Activity.id.in_(activity_ids))
     return [ActivityAvailabilityFacts(*row) for row in session.execute(statement)]
+
+
+def read_discovery_facts(
+    session: Session, *, sport: str | None = None, activity_id: UUID | None = None,
+) -> list[DiscoveryFacts]:
+    # Join the public facility fields into the same snapshot as the schedule and held count.
+    statement = _with_availability(select(
+        Activity, Venue.id, Venue.name, Venue.location, Court.id, Court.label, Court.kind,
+    ))
+    statement = (
+        statement.join_from(Activity, Court, Activity.court_id == Court.id)
+        .join_from(Court, Venue, Court.venue_id == Venue.id)
+        .group_by(Court.id, Venue.id)
+        .order_by(Activity.starts_at, Activity.id)
+    )
+    if sport is not None:
+        statement = statement.where(Activity.sport == sport)
+    if activity_id is not None:
+        statement = statement.where(Activity.id == activity_id)
+    return [DiscoveryFacts(*row) for row in session.execute(statement)]
 
 
 def overlap_candidates(

@@ -3,6 +3,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
+from .activity.service import ActivityDiscovery
 from .api.v1 import router as v1_router
 from .authentication.service import Authentication
 from .authentication.tokens import AccessTokens
@@ -18,6 +19,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.settings = settings
     app.state.authentication = None
     app.state.venue_access = None
+    app.state.activity_discovery = None
     app.state.activity_publication = None
     engine = None
     try:
@@ -31,12 +33,14 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             sessions = create_session_factory(engine)
             app.state.authentication = Authentication(sessions, tokens)
             app.state.venue_access = VenueAccess(sessions)
+            app.state.activity_discovery = ActivityDiscovery(sessions)
             app.state.activity_publication = ActivityPublication(sessions)
         yield
     finally:
         if engine is not None:
             engine.dispose()
         del app.state.activity_publication
+        del app.state.activity_discovery
         del app.state.venue_access
         del app.state.authentication
         del app.state.settings

@@ -1,7 +1,7 @@
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 
-from .activity import publish_activity
-from .authentication import login, me, register
+from .activity import activity_details, discover_activities, publish_activity
+from .authentication import login, me, register, require_player
 from .errors import ErrorResponse, VersionedRoute
 from .venue import me_venue
 
@@ -22,6 +22,21 @@ router.post(
 )(login)
 router.get("/me", responses={401: {"model": ErrorResponse}})(me)
 router.get("/me/venue", responses={401: {"model": ErrorResponse}, 403: {"model": ErrorResponse}})(me_venue)
+discovery_errors = {
+    401: {
+        "model": ErrorResponse,
+        "headers": {"WWW-Authenticate": {"schema": {"type": "string"}}},
+    },
+    403: {"model": ErrorResponse},
+    422: {"model": ErrorResponse},
+}
+router.get(
+    "/activities", dependencies=[Depends(require_player)], responses=discovery_errors,
+)(discover_activities)
+router.get(
+    "/activities/{activity_id}", dependencies=[Depends(require_player)],
+    responses={**discovery_errors, 404: {"model": ErrorResponse}},
+)(activity_details)
 router.post(
     "/activities", status_code=201,
     responses={

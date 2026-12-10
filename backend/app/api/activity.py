@@ -1,20 +1,22 @@
 from dataclasses import asdict
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import Depends, Request
-from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, StrictInt, StrictStr
+from fastapi import Depends, Query, Request
+from pydantic import AwareDatetime, BaseModel, BeforeValidator, ConfigDict, Field, StrictInt, StrictStr, field_validator
 
 from app.activity.schedule import (
     MAX_PARTICIPANTS, MAX_PRICE_MINOR, SPORT_SLUG_PATTERN, ActivityValidationError,
     parse_copenhagen_wall_time,
 )
-from app.activity.service import ActivitySchedule, EnrollmentAvailability
+from app.activity.service import (
+    ActivityDetails, ActivityDiscovery, ActivitySchedule, ConfirmationStatus, EnrollmentAvailability,
+)
 from app.venue.service import CourtSummary, VenueSummary
 
 from .authentication import Success, verified_token_subject
-from .errors import unavailable
+from .errors import unavailable, validation_error
 
 
 def canonical_uuid(value: object) -> UUID:
@@ -76,18 +78,66 @@ class ActivityResponse(BaseModel):
     sport: str
     venue: VenueSummary
     court: CourtSummary
-    starts_at: datetime
-    ends_at: datetime
-    enrollment_deadline_at: datetime
-    cancellation_deadline_at: datetime
+    starts_at: AwareDatetime
+    ends_at: AwareDatetime
+    enrollment_deadline_at: AwareDatetime
+    cancellation_deadline_at: AwareDatetime
     minimum_participants: int
     maximum_participants: int
     participant_count: int
     remaining_capacity: int
     price_minor: int
     currency: Literal["DKK"]
-    confirmation_status: Literal["pending", "payment_processing", "confirmed", "cancelled"]
+    confirmation_status: ConfirmationStatus
     enrollment_availability: EnrollmentAvailability
+
+    @field_validator("starts_at", "ends_at", "enrollment_deadline_at", "cancellation_deadline_at")
+    @classmethod
+    def utc_timestamp(cls, value: datetime) -> datetime:
+        return value.astimezone(UTC)
+
+
+def _activity_response(activity: ActivityDetails) -> ActivityResponse:
+    return ActivityResponse(
+        id=activity.id, venue=activity.venue, court=activity.court,
+        participant_count=activity.availability.participant_count,
+        remaining_capacity=activity.availability.remaining_capacity,
+        currency="DKK", confirmation_status=activity.confirmation_status,
+        enrollment_availability=activity.availability.enrollment_availability,
+        **asdict(activity.schedule),
+    )
+
+
+class DiscoveryFilters(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    sport: Annotated[str, Field(pattern=f"^{SPORT_SLUG_PATTERN}$")] | None = None
+
+
+def _activity_discovery(request: Request) -> ActivityDiscovery:
+    service = request.app.state.activity_discovery
+    if service is None:
+        raise unavailable()
+    return service
+
+
+def discover_activities(
+    request: Request,
+    filters: Annotated[DiscoveryFilters, Query()],
+    service: Annotated[ActivityDiscovery, Depends(_activity_discovery)],
+) -> Success[list[ActivityResponse]]:
+    if len(request.query_params.getlist("sport")) > 1:
+        raise validation_error()
+    return Success[list[ActivityResponse]](data=[
+        _activity_response(activity) for activity in service.list_available(filters.sport)
+    ])
+
+
+def activity_details(
+    activity_id: Annotated[UUID, BeforeValidator(canonical_uuid)],
+    service: Annotated[ActivityDiscovery, Depends(_activity_discovery)],
+) -> Success[ActivityResponse]:
+    return Success[ActivityResponse](data=_activity_response(service.get(activity_id)))
 
 
 def publish_activity(
@@ -98,11 +148,4 @@ def publish_activity(
     if service is None:
         raise unavailable()
     published = service.publish(account_id, body.court_id, body.schedule())
-    return Success[ActivityResponse](data=ActivityResponse(
-        id=published.id, venue=published.venue, court=published.court,
-        participant_count=published.availability.participant_count,
-        remaining_capacity=published.availability.remaining_capacity,
-        currency="DKK", confirmation_status="pending",
-        enrollment_availability=published.availability.enrollment_availability,
-        **asdict(published.schedule),
-    ))
+    return Success[ActivityResponse](data=_activity_response(published))

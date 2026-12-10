@@ -58,3 +58,13 @@ Record requirement ID, use case, test ID, setup, expected result, actual result,
 | FR-25, FR-44, FR-51 | Unit and PostgreSQL tests cover the inclusive cutoff, precedence, equivalent offsets and activity state preservation on reads. | Enrollment rejection at the guards in P6.02 and periodic deadline processing in P8.02. |
 
 The focused tests are `backend/tests/integration/test_availability_data.py`, the Alembic checks in `backend/tests/integration/test_postgres.py`, and the availability cases in `backend/tests/test_publication.py`. [Local verification](CI_CHECKS.md#reproduce-the-backend-job) · [Implementation plan](IMPLEMENTATION_PLAN.md#phase-5--activity-discovery)
+
+### P5.02 discovery contract
+
+| Trace | Automated evidence |
+|---|---|
+| FR-13, FR-14, UC-04 | PostgreSQL API tests cover Available-only discovery, Pending and Confirmed activities, single sport filters, rejection of malformed and repeated filters, empty results, and ordering across courts and venues. |
+| FR-17, NFR-10, UC-04 | List, detail, and publication use the public Activity schema. Tests cover UTC timestamps, integer DKK minor units, unavailable details, stale list results, and English error responses. |
+| ADR-001–002 | Tests exercise the current Player role, availability precedence at the cutoff, constant query count, a coherent PostgreSQL snapshot during concurrent changes, and read-only behavior. |
+
+Evidence comes from `backend/tests/integration/test_discovery_api.py` and `backend/tests/test_discovery.py`. P5.03 owns mobile discovery acceptance, and the later enrollment tasks own player eligibility and writes. [Discovery setup](DATA_ACCESS_SETUP.md#discover-activities) · [Implementation plan](IMPLEMENTATION_PLAN.md#phase-5--activity-discovery)

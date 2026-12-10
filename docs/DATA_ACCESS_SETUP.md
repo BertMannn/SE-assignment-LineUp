@@ -60,6 +60,12 @@ Enrollment checks a fresh PostgreSQL `clock_timestamp()` under the activity lock
 
 P4.02 provides backend evidence for FR-04, FR-09–11, FR-25–26, FR-47–49, NFR-11, UC-05, ADR-001 and ADR-002. The FR-25–26 evidence covers expiry during publication. P4.03 supplies the mobile workflow. P8.02 adds the periodic deadline check and extends the same Enrollment transition with held-place release, collection stop and compensation. [Implementation plan](IMPLEMENTATION_PLAN.md#phase-4--activity-publication) · [Expiry backlog](IMPLEMENTATION_PLAN.md#phase-8--cancellation-refunds-and-deadlines)
 
+## Discover activities
+
+`GET /api/v1/activities` and `GET /api/v1/activities/{activity_id}` require a Bearer token and a current Player account. The list returns Available activities in start time and UUID order. An optional `sport` must be a single nonempty lowercase sport slug. A valid unmatched filter returns `{"data":[]}`. The detail endpoint returns the same Activity fields as the list and publication, including UTC timestamps and integer DKK minor units. It includes all availability states so a stale list result can still open. An unknown canonical UUID returns `404 ACTIVITY_NOT_FOUND`. Repeated or malformed filters and malformed activity UUIDs return `422 VALIDATION_ERROR`. [Approved Activity API](API_CONTRACTS.md#activity-and-venue-modules)
+
+Each discovery read retrieves the activity, public venue and court fields, and held count in one PostgreSQL statement using a shared `statement_timestamp()`. The Activity module uses the same policy as publication. It evaluates activity-wide availability for the list and detail while lifecycle processing and enrollment eligibility remain separate operations. [Database design](DATABASE_DESIGN.md#integrity-and-indexes) · [P5.02 evidence](TESTING.md#p502-discovery-contract)
+
 ## Provision demonstration data
 
 After upgrading a local development database, run the command in an interactive terminal. The Compose API service must use `APP_ENV=development` and a development `DATABASE_URL`.
