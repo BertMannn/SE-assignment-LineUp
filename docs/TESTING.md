@@ -104,3 +104,16 @@ Local verification passed 490 backend tests, including 294 PostgreSQL cases, wit
 Focused coverage is in [admission unit tests](../backend/tests/test_enrollment_admission.py) and [PostgreSQL admission tests](../backend/tests/integration/test_enrollment_admission.py). [Transaction setup](DATA_ACCESS_SETUP.md#admit-a-player-below-the-minimum)
 
 Local verification passed 531 backend tests, including 325 PostgreSQL cases, with warnings treated as errors and zero skips. The frozen mobile install, TypeScript, online Expo compatibility check and all 75 mobile tests passed with zero skips. [Verification commands](CI_CHECKS.md#reproduce-the-backend-job)
+
+### P6.03 mobile method selection
+
+| Trace | Automated evidence | Coverage |
+|---|---|---|
+| FR-27, UC-10, ADR-003 | The mobile tests verify authenticated GET and empty-object POST, strict response validation, method selection, duplicate submission prevention, and uncertain-response recovery by GET without replay. The host checkpoint also drops a committed response through the isolated proxy. | Simulated method registration and selection. |
+| FR-18, NFR-05, NFR-10 | The app validates selection against the owned list, discards obsolete responses, and clears protected data on session expiry, sign-out, account change, and role change. The screen presents English controls and recovery messages without card fields. | Selecting a method is an enrollment prerequisite. Enrollment acceptance remains a later task. |
+
+[Mobile tests](../mobile/tests/payment-methods.test.mjs) · [iPhone operator checkpoint](EXPO_HTTPS_VERIFICATION.md#p603-iphone-payment-methods-checkpoint)
+
+Local verification passed 84 mobile tests and 531 backend tests, including 325 PostgreSQL cases, with zero skips. Backend warnings were treated as errors. The frozen mobile install, TypeScript, online Expo compatibility, and both iOS and Android Hermes exports passed. On 11 December 2026, the operator verified the simulated payment method flow on a physical iPhone, including trusted HTTPS, selection after refresh, recovery after response loss, registration protection when recovery failed, and Player and Venue Manager isolation. The independent database check found three methods, all owned by the original Player, and zero enrollments. This covers the method-selection prerequisite of FR-18. [Physical observations](EXPO_HTTPS_VERIFICATION.md#p603-physical-iphone-observations)
+
+A repeat npm audit on the locked checkpoint installation reported three existing moderate package entries and zero high or critical entries. The path is `expo@58.1.2 → @expo/fingerprint@0.22.0 → minimatch@10.2.6`. The two advisories apply to `minimatch`, and npm also reports the two dependent packages. P6.03 did not change the dependency pins or lockfile. [Mobile dependency audit](CI_CHECKS.md#mobile-dependency-audit)

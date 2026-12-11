@@ -21,6 +21,8 @@ import { createDiscoveryApi } from './discoveryApi';
 import { probeHealth, type HealthResult } from './health';
 import { ManagerVenue } from './ManagerVenue';
 import { PlayerDiscovery } from './PlayerDiscovery';
+import type { MethodsView } from './paymentMethods';
+import { createPaymentMethodsApi } from './paymentMethodsApi';
 import { createPublicationApi } from './publicationApi';
 import { navigationFor, SessionController } from './session';
 import { createSessionStorage } from './sessionStorage';
@@ -36,8 +38,9 @@ const storage = createSessionStorage(origin, {
 });
 const controller = new SessionController(
   createAuthApi(origin, fetch), storage, undefined, createPublicationApi(origin, fetch), createDiscoveryApi(origin, fetch),
+  createPaymentMethodsApi(origin, fetch),
 );
-type Tab = 'home' | 'account' | 'health';
+type Tab = 'home' | 'account' | 'health' | 'methods';
 
 function healthMessage(result: HealthResult): string {
   switch (result.kind) {
@@ -57,6 +60,7 @@ function healthMessage(result: HealthResult): string {
 export default function App() {
   const state = useSyncExternalStore(controller.subscribe, controller.getSnapshot);
   const discovery = useSyncExternalStore(controller.discovery.subscribe, controller.discovery.getSnapshot);
+  const methods = useSyncExternalStore(controller.paymentMethods.subscribe, controller.paymentMethods.getSnapshot);
   const healthContent = useHealth();
   const role = navigationFor(state);
   const [tab, setTab] = useState<Tab>('home');
@@ -66,7 +70,8 @@ export default function App() {
   const tabs: { id: Tab; label: string }[] = [{ id: 'home', label: homeTitle }];
   if (role) tabs.push({ id: 'account', label: 'Account' });
   tabs.push({ id: 'health', label: 'Backend health' });
-  const selectedTab = tab === 'account' && !role ? 'home' : tab;
+  const selectedTab = (tab === 'account' && !role) || (tab === 'methods' && role !== 'player') ? 'home' : tab;
+  const navigationTab = selectedTab === 'methods' ? 'account' : selectedTab;
   const submitting = state.kind === 'authenticating';
   const discoveryPage = discovery?.page.kind === 'detail' ? discovery.page.id : discovery?.page.kind;
 
@@ -78,6 +83,7 @@ export default function App() {
         setForeground(true);
       } else if (next === 'background') {
         controller.discovery.setFocused(false);
+        controller.paymentMethods.setFocused(false);
         setForeground(false);
       }
     });
@@ -90,6 +96,15 @@ export default function App() {
   useEffect(() => {
     controller.discovery.setFocused(tab === 'home' && foreground);
   }, [tab, foreground]);
+
+  useEffect(() => {
+    controller.paymentMethods.setFocused(tab === 'methods' && foreground);
+    if (tab === 'methods') scroll.current?.scrollTo({ y: 0, animated: false });
+  }, [tab, foreground]);
+
+  useEffect(() => {
+    if (tab === 'methods' && (state.kind === 'unauthenticated' || role === 'venue_manager')) setTab('home');
+  }, [tab, role, state.kind]);
 
   useEffect(() => {
     if (role === 'player' && selectedTab === 'home' && discoveryPage) scroll.current?.scrollTo({ y: 0, animated: false });
@@ -133,11 +148,13 @@ export default function App() {
           </View>
         );
       case 'authenticated':
+        if (selectedTab === 'methods') return <PaymentMethods view={methods} back={() => setTab('account')} />;
         if (selectedTab === 'account') return (
           <View style={styles.card}>
             <Text accessibilityRole="header" style={styles.title}>Account</Text>
             <Text style={styles.body}>{state.account.email}</Text>
             <Text style={styles.body}>{role === 'player' ? 'Player' : 'Venue manager'}</Text>
+            {role === 'player' && <Button title="Payment methods" onPress={() => setTab('methods')} />}
             <Button title="Sign out" onPress={signOut} />
           </View>
         );
@@ -168,10 +185,10 @@ export default function App() {
               <Pressable
                 key={id}
                 accessibilityRole="tab"
-                accessibilityState={{ selected: selectedTab === id, disabled: submitting }}
+                accessibilityState={{ selected: navigationTab === id, disabled: submitting }}
                 disabled={submitting}
                 onPress={() => setTab(id)}
-                style={[styles.tab, selectedTab === id && styles.selected]}
+                style={[styles.tab, navigationTab === id && styles.selected]}
               >
                 <Text style={styles.tabText}>{label}</Text>
               </Pressable>
@@ -180,6 +197,46 @@ export default function App() {
         </KeyboardAvoidingView>
       </SafeAreaView>
     </SafeAreaProvider>
+  );
+}
+
+function PaymentMethods({ view, back }: { view: MethodsView | null; back(): void }) {
+  const busy = !view || view.phase !== 'idle';
+  return (
+    <>
+      <Button title="Back to account" onPress={back} />
+      <Text accessibilityRole="header" style={styles.title}>Payment methods</Text>
+      <Text style={styles.body}>These methods are simulated. No real payments are processed.</Text>
+      <View style={styles.card}>
+        {busy && <ActivityIndicator color="#205647" />}
+        {view?.phase === 'registering' && <Text accessibilityLiveRegion="polite" style={styles.body}>Registering method…</Text>}
+        {(!view || view.phase === 'loading') &&
+          <Text accessibilityLiveRegion="polite" style={styles.body}>Loading payment methods…</Text>}
+        {view && view.recovery !== 'none' && (
+          <Text accessibilityLiveRegion="polite" style={styles.body}>
+            {view.recovery === 'required'
+              ? 'The registration outcome is unknown. Refresh your methods before registering again.'
+              : 'Methods refreshed. Check the list for your registration and select a method. If needed, register another explicitly.'}
+          </Text>
+        )}
+        {view?.error && <Text accessibilityRole="alert" style={styles.body}>{view.error}</Text>}
+        {view?.methods?.length === 0 && <Text style={styles.body}>You have no simulated payment methods.</Text>}
+        {view?.methods?.map(method => {
+          const selected = method.id === view.selected;
+          return (
+            <Pressable key={method.id} accessibilityRole="radio" accessibilityState={{ checked: selected, disabled: busy }}
+              disabled={busy} onPress={() => controller.paymentMethods.select(method.id)}
+              style={[styles.method, selected && styles.selected]}>
+              <Text style={styles.body}>Simulated method · {method.id.slice(0, 8)}</Text>
+              <Text style={styles.body}>{method.registered_at.slice(0, 19).replace('T', ' ')} UTC{selected ? ' · Selected' : ''}</Text>
+            </Pressable>
+          );
+        })}
+        <Button title="Refresh methods" disabled={busy} onPress={() => void controller.paymentMethods.refresh()} />
+        <Button title="Register simulated method" disabled={busy || !view?.methods || view.recovery === 'required'}
+          onPress={() => void controller.paymentMethods.register()} />
+      </View>
+    </>
   );
 }
 
@@ -262,6 +319,7 @@ const styles = StyleSheet.create({
   },
   buttonText: { color: '#fff', fontSize: 16, fontWeight: '600' },
   disabled: { opacity: 0.6 },
+  method: { alignSelf: 'stretch', minHeight: 44, padding: 10, borderRadius: 10, borderWidth: 1, borderColor: '#aabbb3' },
   navigation: {
     flexDirection: 'row', gap: 8, padding: 12,
     borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: '#aabbb3',
