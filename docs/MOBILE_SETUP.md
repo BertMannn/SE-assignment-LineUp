@@ -20,7 +20,7 @@ If Expo Go requests authentication, run `node node_modules/expo/bin/cli login` a
 
 ## Mobile authentication and session storage
 
-The sign-in form accepts both roles. **Create a player account** registers an email and a 15–128 character password, then returns to Sign in with a confirmation. Login accepts a nonempty password of up to 128 characters. The forms pass email and password characters through unchanged. After login, players see the **Discover** placeholder, managers see **Venue** and its publication entry point, and both have **Account** with a sign-out action. The backend remains responsible for authorization.
+The sign-in form accepts both roles. **Create a player account** registers an email and a 15–128 character password, then returns to Sign in with a confirmation. Login accepts a nonempty password of up to 128 characters. The forms pass email and password characters through unchanged. After login, players see **Discover**, managers see **Venue** and its publication entry point, and both have **Account** with a sign-out action. The backend remains responsible for authorization.
 
 The client uses `expo/fetch` with the validated HTTPS origin and fixed registration, login and account paths. It omits cookies, rejects redirects, bounds each request and body read to eight seconds, and validates the response before using it. It translates known API error codes to fixed English messages. No raw API errors, passwords or tokens are sent to logs or telemetry. [API contracts](API_CONTRACTS.md)
 
@@ -29,6 +29,14 @@ LineUp pins SecureStore 58.0.4. Expo Go includes the SecureStore native module f
 The session controller serializes native storage operations and ignores superseded requests. Startup, a return to the foreground and the estimated expiry trigger a current-account check. Role changes delivered by the backend update the shell. The expiry timer schedules a check and the backend decides whether the token is still valid. Temporary network, TLS or server failures keep the saved token and show **Retry session check** without opening the role shell. An approved invalid-authentication response removes the token. Sign out clears the in-memory session immediately, cancels requests and queues deletion after any pending write. If deletion fails, retry before closing the app. A failed native deletion can leave the token available to a fresh launch until removal or expiry. Local logout leaves an existing server token valid until its original expiry.
 
 Run `npm test` from `mobile/` for the HTTP client, session, role navigation and health checks. The request and SecureStore adapters are mocked in this suite. On 8 December 2026, the operator verified physical iPhone authentication over trusted HTTPS, SecureStore restoration after a full Expo Go restart, logout across restart and manual recovery from a connection failure. [CI checks](CI_CHECKS.md) · [P3.04 physical-device evidence](EXPO_HTTPS_VERIFICATION.md#p304-device-evidence)
+
+## Discover and inspect activities
+
+Sign in as a Player and open **Discover**. The app preserves the backend's Available-only ordering. Enter a lowercase sport slug such as `table-tennis` and tap **Apply sport filter**, or tap **All sports** to clear the filter. **Refresh activities** checks the active filter again. Empty results, connection failures and validation feedback appear in English. [Activity API](API_CONTRACTS.md#activity-and-venue-modules)
+
+Tap a card to fetch its current details. The detail screen shows Copenhagen time with UTC offsets, exact DKK prices, participant limits and counts, confirmation status, and enrollment availability. A stale card can open with updated availability, and **Back to Discover** refreshes the prior filter. **Join activity** is disabled in this prototype checkpoint. [iPhone checklist](EXPO_HTTPS_VERIFICATION.md#p503-iphone-discovery-checkpoint)
+
+Foreground session checks hide activity data and cancel pending discovery reads. For the same verified Player, the filter and selected activity stay in memory and the visible screen refreshes. Sign-out, account changes, and role changes clear the discovery state. Discovery uses the account's existing HTTPS transport and Bearer session. [P5.03 test evidence](TESTING.md#p503-mobile-discovery)
 
 ## Publish from the Venue tab
 

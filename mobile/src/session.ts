@@ -1,4 +1,6 @@
 import { authMessages, type Account, type AuthApi, type Credentials } from './authApi.ts';
+import { DiscoveryController } from './discovery.ts';
+import type { DiscoveryApi, DiscoveryResult } from './discoveryApi.ts';
 import type { SessionStorage, StoredSession } from './sessionStorage.ts';
 import type { Activity, Facilities, PublicationApi, PublicationInput, PublicationResult } from './publicationApi.ts';
 import { emptyPublicationEditor, failedPublicationEditor, type PublicationEditor } from './publicationForm.ts';
@@ -65,12 +67,17 @@ export class SessionController {
   private readonly storage: SessionStorage;
   private readonly clock: Clock;
   private readonly publicationApi?: PublicationApi;
+  private readonly discoveryApi?: DiscoveryApi;
+  readonly discovery = new DiscoveryController();
+  private discoveryAuthorityRechecked?: string;
 
-  constructor(api: AuthApi, storage: SessionStorage, clock: Clock = wallClock, publicationApi?: PublicationApi) {
+  constructor(api: AuthApi, storage: SessionStorage, clock: Clock = wallClock, publicationApi?: PublicationApi,
+              discoveryApi?: DiscoveryApi) {
     this.api = api;
     this.storage = storage;
     this.clock = clock;
     this.publicationApi = publicationApi;
+    this.discoveryApi = discoveryApi;
   }
 
   getSnapshot = (): SessionState => this.state;
@@ -82,7 +89,42 @@ export class SessionController {
 
   private update(state: SessionState) {
     this.state = state;
+    this.updateDiscoveryAccess(state);
     this.notify();
+  }
+
+  private updateDiscoveryAccess(state: SessionState) {
+    const api = this.discoveryApi;
+    const stored = this.activeSession;
+    if (state.kind !== 'authenticated' || state.account.role !== 'player' || !api || !stored) {
+      const retain = state.kind === 'restoring' || state.kind === 'restore-error';
+      if (!retain) this.discoveryAuthorityRechecked = undefined;
+      this.discovery.setAccess(undefined, retain);
+      return;
+    }
+    if (this.discoveryAuthorityRechecked !== state.account.id) this.discoveryAuthorityRechecked = undefined;
+    this.discovery.setAccess({
+      accountId: state.account.id,
+      list: (sport, signal) => this.discover(state, signal, () => api.list(stored.token, sport, signal)),
+      detail: (id, signal) => this.discover(state, signal, () => api.detail(stored.token, id, signal)),
+    });
+  }
+
+  private async discover<T>(state: Extract<SessionState, { kind: 'authenticated' }>, signal: AbortSignal,
+                            send: () => Promise<DiscoveryResult<T>>): Promise<DiscoveryResult<T>> {
+    if (this.state !== state || signal.aborted) return { ok: false, reason: 'cancelled' };
+    const result = await send();
+    if (this.state !== state || signal.aborted) return { ok: false, reason: 'cancelled' };
+    if (result.ok) {
+      this.discoveryAuthorityRechecked = undefined;
+    } else if (result.reason === 'invalid-session') {
+      const operation = this.begin({ kind: 'signing-out' });
+      await this.remove(operation, authMessages['invalid-session']);
+    } else if (result.reason === 'role-forbidden' && this.discoveryAuthorityRechecked !== state.account.id) {
+      this.discoveryAuthorityRechecked = state.account.id;
+      void this.restore();
+    }
+    return result;
   }
 
   private notify() {
@@ -387,6 +429,8 @@ export class SessionController {
     const writing = this.operation !== null && this.writing === this.operation;
     this.cancel();
     this.discardPublication();
+    this.discoveryAuthorityRechecked = undefined;
+    this.discovery.setAccess(undefined);
     if (this.state.kind !== 'logout-error') this.update({ kind: 'restoring' });
     if (writing) {
       // Native writes cannot be aborted, so queue removal before a later restore.
