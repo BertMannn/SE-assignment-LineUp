@@ -9,8 +9,8 @@ from app.data_access.accounts import find_current_account
 from app.data_access.models import Payment as PaymentRecord
 from app.data_access.models import PaymentAttempt
 from app.data_access.payment_methods import insert_payment_method, list_payment_methods, lock_owned_method
-from app.data_access.payments import add_initial_collection, read_latest_payment_sequences
-from app.integrations.payment_provider import IPaymentProvider, PaymentProviderUnavailable
+from app.data_access.payments import InitialCharge, add_initial_collection, read_latest_payment_sequences
+from app.integrations.payment_provider import ChargeRequest, ChargeResult, IPaymentProvider, PaymentProviderUnavailable
 
 
 class PaymentAccountNotFound(LookupError):
@@ -23,6 +23,10 @@ class PaymentRoleForbidden(PermissionError):
 
 class MethodRegistrationUnavailable(RuntimeError):
     """The provider could not register the method."""
+
+
+class ChargeDispatchRejected(RuntimeError):
+    """The operation is missing or the current domain state does not permit the requested phase."""
 
 
 @dataclass(frozen=True)
@@ -64,10 +68,43 @@ def prepare_confirmation_payments(
     add_initial_collection(session, payments, attempts)
 
 
+def _charge_request(charge: InitialCharge) -> ChargeRequest:
+    return ChargeRequest(
+        operation_key=f"charge:{charge.attempt.id}", amount_minor=charge.payment.amount_minor,
+        method_reference=charge.method_reference,
+    )
+
+
 class Payment:
     def __init__(self, sessions: sessionmaker[Session], provider: IPaymentProvider) -> None:
         self._sessions = sessions
         self._provider = provider
+
+    def prepare_charge(self, charge: InitialCharge, checked_at: datetime) -> ChargeRequest:
+        """Prepare the original attempt in Enrollment's locked transaction."""
+        payment, attempt = charge.payment, charge.attempt
+        if attempt.attempt_no != 1 or not charge.is_current:
+            raise ChargeDispatchRejected("Charge is no longer the current original attempt")
+        if (payment.state, attempt.state) == ("queued", "ready"):
+            payment.state = "collecting"
+            attempt.state = "in_flight"
+            attempt.dispatch_started_at = checked_at
+        elif (payment.state, attempt.state) != ("collecting", "in_flight"):
+            raise ChargeDispatchRejected("Charge is unavailable for submission")
+        return _charge_request(charge)
+
+    def prepare_stopped_charge_resolution(self, charge: InitialCharge) -> ChargeRequest:
+        if charge.attempt.attempt_no != 1 or charge.attempt.state != "in_flight":
+            raise ChargeDispatchRejected("Charge is unavailable for stopped resolution")
+        return _charge_request(charge)
+
+    def submit_charge(self, request: ChargeRequest) -> ChargeResult:
+        """Submit or replay after the domain transaction commits."""
+        return self._provider.submit_charge(request)
+
+    def resolve_or_suppress_charge(self, request: ChargeRequest) -> ChargeResult:
+        """Resolve a stopped charge outside the domain transaction."""
+        return self._provider.resolve_or_suppress_charge(request)
 
     def list_methods(self, account_id: UUID) -> list[RegisteredMethod]:
         with self._sessions() as session:
