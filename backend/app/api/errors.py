@@ -15,6 +15,7 @@ from app.authentication.passwords import InvalidPassword
 from app.authentication.service import EmailAlreadyRegistered, InvalidCredentials, InvalidEmail
 from app.authentication.tokens import InvalidToken
 from app.data_access.database import DatabaseConnectionError
+from app.modules.payment import MethodRegistrationUnavailable, PaymentAccountNotFound, PaymentRoleForbidden
 from app.modules.publication import CourtTimeConflict
 from app.venue.service import CourtNotFound, VenueAccessDenied, VenueAccountNotFound, VenueRoleForbidden
 
@@ -119,9 +120,9 @@ class VersionedRoute(APIRoute):
                 return APIError(409, "EMAIL_ALREADY_REGISTERED", "That email is already registered.").response()
             except InvalidCredentials:
                 return APIError(401, "INVALID_CREDENTIALS", "Email or password is incorrect.").response()
-            except (InvalidToken, VenueAccountNotFound):
+            except (InvalidToken, VenueAccountNotFound, PaymentAccountNotFound):
                 return invalid_token().response()
-            except VenueRoleForbidden:
+            except (VenueRoleForbidden, PaymentRoleForbidden):
                 return role_forbidden().response()
             except VenueAccessDenied:
                 return APIError(403, "VENUE_ACCESS_DENIED", "No authorized venue is available.").response()
@@ -135,6 +136,10 @@ class VersionedRoute(APIRoute):
                 ).response()
             except ActivityValidationError as error:
                 return validation_error({error.field: str(error)}).response()
+            except MethodRegistrationUnavailable:
+                return APIError(
+                    503, "SIMULATOR_UNAVAILABLE", "The payment simulator is temporarily unavailable.",
+                ).response()
             except (DatabaseConnectionError, DisconnectionError, OperationalError, TimeoutError):
                 return unavailable().response()
             except Exception:

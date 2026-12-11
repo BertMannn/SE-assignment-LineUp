@@ -24,8 +24,9 @@ def find_account_for_login(session: Session, email: str) -> User | None:
     return session.scalars(select(User).where(User.email == email)).one_or_none()
 
 
-def find_current_account(session: Session, account_id: UUID) -> User | None:
+def find_current_account(session: Session, account_id: UUID, *, lock: bool = False) -> User | None:
     return session.get(
         User, account_id,
         options=[load_only(User.id, User.email, User.role, User.authorized_venue_id, raiseload=True)],
+        with_for_update={"read": True} if lock else None,
     )

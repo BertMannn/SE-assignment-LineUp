@@ -3,6 +3,7 @@ from fastapi import APIRouter, Depends
 from .activity import activity_details, discover_activities, publish_activity
 from .authentication import login, me, register, require_player
 from .errors import ErrorResponse, VersionedRoute
+from .payment import list_payment_methods, register_payment_method
 from .venue import me_venue
 
 
@@ -22,14 +23,19 @@ router.post(
 )(login)
 router.get("/me", responses={401: {"model": ErrorResponse}})(me)
 router.get("/me/venue", responses={401: {"model": ErrorResponse}, 403: {"model": ErrorResponse}})(me_venue)
-discovery_errors = {
+protected_errors = {
     401: {
         "model": ErrorResponse,
         "headers": {"WWW-Authenticate": {"schema": {"type": "string"}}},
     },
     403: {"model": ErrorResponse},
-    422: {"model": ErrorResponse},
 }
+router.get("/me/payment-methods", responses=protected_errors)(list_payment_methods)
+router.post(
+    "/me/payment-methods", status_code=201,
+    responses={**protected_errors, 400: {"model": ErrorResponse}, 422: {"model": ErrorResponse}},
+)(register_payment_method)
+discovery_errors = {**protected_errors, 422: {"model": ErrorResponse}}
 router.get(
     "/activities", dependencies=[Depends(require_player)], responses=discovery_errors,
 )(discover_activities)
@@ -40,12 +46,9 @@ router.get(
 router.post(
     "/activities", status_code=201,
     responses={
+        **protected_errors,
         400: {"model": ErrorResponse},
-        401: {
-            "model": ErrorResponse,
-            "headers": {"WWW-Authenticate": {"schema": {"type": "string"}}},
-        },
-        403: {"model": ErrorResponse}, 404: {"model": ErrorResponse},
+        404: {"model": ErrorResponse},
         409: {"model": ErrorResponse}, 422: {"model": ErrorResponse},
     },
 )(publish_activity)
