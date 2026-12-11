@@ -9,7 +9,9 @@ from app.data_access.accounts import find_current_account
 from app.data_access.models import Payment as PaymentRecord
 from app.data_access.models import PaymentAttempt
 from app.data_access.payment_methods import insert_payment_method, list_payment_methods, lock_owned_method
-from app.data_access.payments import InitialCharge, add_initial_collection, read_latest_payment_sequences
+from app.data_access.payments import (
+    InitialCharge, add_initial_collection, add_payment_attempt, read_latest_payment_sequences,
+)
 from app.integrations.payment_provider import ChargeRequest, ChargeResult, IPaymentProvider, PaymentProviderUnavailable
 
 
@@ -27,6 +29,10 @@ class MethodRegistrationUnavailable(RuntimeError):
 
 class ChargeDispatchRejected(RuntimeError):
     """The operation is missing or the current domain state does not permit the requested phase."""
+
+
+class ChargeOutcomeRejected(RuntimeError):
+    """A provider outcome is incompatible with the attempt or its stored result."""
 
 
 @dataclass(frozen=True)
@@ -68,11 +74,19 @@ def prepare_confirmation_payments(
     add_initial_collection(session, payments, attempts)
 
 
+def _charge_key(attempt_id: UUID) -> str:
+    return f"charge:{attempt_id}"
+
+
 def _charge_request(charge: InitialCharge) -> ChargeRequest:
     return ChargeRequest(
-        operation_key=f"charge:{charge.attempt.id}", amount_minor=charge.payment.amount_minor,
+        operation_key=_charge_key(charge.attempt.id), amount_minor=charge.payment.amount_minor,
         method_reference=charge.method_reference,
     )
+
+
+def _valid_attempt_order(charge: InitialCharge) -> bool:
+    return charge.attempt.attempt_no == 1 or (charge.attempt.attempt_no == 2 and charge.original_declined)
 
 
 class Payment:
@@ -81,11 +95,12 @@ class Payment:
         self._provider = provider
 
     def prepare_charge(self, charge: InitialCharge, checked_at: datetime) -> ChargeRequest:
-        """Prepare the original attempt in Enrollment's locked transaction."""
+        """Prepare an authorized attempt in Enrollment's locked transaction."""
         payment, attempt = charge.payment, charge.attempt
-        if attempt.attempt_no != 1 or not charge.is_current:
-            raise ChargeDispatchRejected("Charge is no longer the current original attempt")
-        if (payment.state, attempt.state) == ("queued", "ready"):
+        if not charge.is_current or not _valid_attempt_order(charge):
+            raise ChargeDispatchRejected("Charge is no longer the current authorized attempt")
+        ready_payment_state = "queued" if attempt.attempt_no == 1 else "collecting"
+        if (payment.state, attempt.state) == (ready_payment_state, "ready"):
             payment.state = "collecting"
             attempt.state = "in_flight"
             attempt.dispatch_started_at = checked_at
@@ -94,9 +109,52 @@ class Payment:
         return _charge_request(charge)
 
     def prepare_stopped_charge_resolution(self, charge: InitialCharge) -> ChargeRequest:
-        if charge.attempt.attempt_no != 1 or charge.attempt.state != "in_flight":
+        if charge.attempt.state != "in_flight" or not _valid_attempt_order(charge):
             raise ChargeDispatchRejected("Charge is unavailable for stopped resolution")
         return _charge_request(charge)
+
+    def is_new_outcome(self, charge: InitialCharge, result: ChargeResult) -> bool:
+        attempt = charge.attempt
+        terminal_states = {"succeeded", "declined", "suppressed"}
+        if result.operation_key != _charge_key(attempt.id) or result.outcome not in terminal_states:
+            raise ChargeOutcomeRejected("Outcome does not identify a definitive result for this attempt")
+        if result.outcome == "succeeded" and not result.provider_reference:
+            raise ChargeOutcomeRejected("Successful outcome requires a provider reference")
+        if attempt.state in terminal_states:
+            if (attempt.state, attempt.provider_reference) == (result.outcome, result.provider_reference):
+                return False
+            raise ChargeOutcomeRejected("Outcome conflicts with the committed attempt result")
+        if (
+            attempt.state != "in_flight" or not charge.is_current or not _valid_attempt_order(charge)
+            or charge.payment.state not in {"collecting", "stopping"}
+        ):
+            raise ChargeOutcomeRejected("Attempt is unavailable for outcome application")
+        return True
+
+    def apply_charge_outcome(
+        self, session: Session, charge: InitialCharge, result: ChargeResult, *,
+        checked_at: datetime, collection_authorized: bool,
+    ) -> UUID | None:
+        """Record a validated new result and return the identity of any additional attempt."""
+        payment, attempt = charge.payment, charge.attempt
+        if collection_authorized and result.outcome == "suppressed":
+            raise ChargeOutcomeRejected("Suppression requires a collection stop")
+        attempt.state = result.outcome
+        attempt.resolved_at = checked_at
+        attempt.provider_reference = result.provider_reference
+        if result.outcome == "succeeded":
+            payment.state = "succeeded"
+        elif not collection_authorized:
+            payment.state = "stopped"
+        elif attempt.attempt_no == 2:
+            payment.state = "failed"
+        else:
+            additional = PaymentAttempt(
+                id=uuid4(), payment_id=payment.id, attempt_no=2, state="ready", created_at=checked_at,
+            )
+            add_payment_attempt(session, additional)
+            return additional.id
+        return None
 
     def submit_charge(self, request: ChargeRequest) -> ChargeResult:
         """Submit or replay after the domain transaction commits."""
