@@ -48,6 +48,8 @@ class ChargeRequest:
 class ChargeResult:
     outcome: ChargeOutcome
     decided_at: datetime
+    operation_key: str = field(repr=False)
+    provider_reference: str | None = field(default=None, repr=False)
 
 
 class IPaymentProvider(Protocol):
@@ -103,7 +105,10 @@ class SimulatedPaymentProvider:
                     "charge", request.amount_minor, request.method_reference, None,
                 ):
                     raise OperationPayloadConflict("Charge operation payload does not match the stored request")
-                result = ChargeResult(cast(ChargeOutcome, operation.outcome), operation.decided_at)
+                result = ChargeResult(
+                    cast(ChargeOutcome, operation.outcome), operation.decided_at, operation.operation_key,
+                    provider_reference=operation.operation_key if operation.outcome == "succeeded" else None,
+                )
             return result
         except (DatabaseConnectionError, DBAPIError, OSError):
             raise PaymentProviderUnavailable("Charge outcome is unknown") from None

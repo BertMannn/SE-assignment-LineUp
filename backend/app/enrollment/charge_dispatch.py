@@ -33,14 +33,14 @@ class EnrollmentChargeDispatch:
             closed = checked_at >= activity.enrollment_deadline_at
             if stopped:
                 if not (
-                    closed or activity.confirmation_state == "cancelled" or charge.run_state == "compensating"
-                    or charge.payment.state == "stopping" or charge.participation_state != "holding_place"
+                    closed or activity.confirmation_state == "cancelled" or charge.run.state == "compensating"
+                    or charge.payment.state == "stopping" or charge.enrollment.participation_state != "holding_place"
                 ):
                     raise ChargeDispatchRejected("Initial collection has no stop decision")
                 return self._payment.prepare_stopped_charge_resolution(charge)
             if (
-                closed or activity.confirmation_state != "payment_processing" or charge.run_state != "collecting"
-                or charge.participation_state != "holding_place"
+                closed or activity.confirmation_state != "payment_processing" or charge.run.state != "collecting"
+                or charge.enrollment.participation_state != "holding_place"
             ):
                 raise ChargeDispatchRejected("Initial collection is no longer authorized")
             return self._payment.prepare_charge(charge, checked_at)

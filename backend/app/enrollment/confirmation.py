@@ -1,0 +1,91 @@
+from uuid import UUID
+
+from sqlalchemy.orm import Session, sessionmaker
+
+from app.activity.service import confirm_activity, lock_activity_for_enrollment
+from app.data_access.activities import database_clock
+from app.data_access.payments import read_confirmation_cohort, read_initial_charge
+from app.modules.payment import ChargeOutcomeRejected, ChargeResult, Payment
+
+from .charge_dispatch import EnrollmentChargeDispatch
+
+
+class EnrollmentConfirmation:
+    def __init__(self, sessions: sessionmaker[Session], payment: Payment) -> None:
+        self._sessions = sessions
+        self._payment = payment
+        self._dispatch = EnrollmentChargeDispatch(sessions, payment)
+
+    def collect(self, activity_id: UUID, attempt_id: UUID) -> ChargeResult:
+        """Drive one cohort member's collection, including its authorized immediate retry."""
+        result = self._dispatch.dispatch(activity_id, attempt_id)
+        additional_id = self.apply_outcome(activity_id, attempt_id, result)
+        if additional_id is None:
+            return result
+        result = self._dispatch.dispatch(activity_id, additional_id)
+        self.apply_outcome(activity_id, additional_id, result)
+        return result
+
+    def resolve_stopped(self, activity_id: UUID, attempt_id: UUID) -> ChargeResult:
+        result = self._dispatch.resolve_stopped(activity_id, attempt_id)
+        self.apply_outcome(activity_id, attempt_id, result)
+        return result
+
+    def apply_outcome(self, activity_id: UUID, attempt_id: UUID, result: ChargeResult) -> UUID | None:
+        """Apply one definitive result in a fresh transaction, without calling the provider."""
+        with self._sessions.begin() as session:
+            activity = lock_activity_for_enrollment(session, activity_id)
+            if activity is None:
+                raise ChargeOutcomeRejected("Outcome activity is unavailable")
+            charge = read_initial_charge(session, activity_id, attempt_id)
+            if charge is None:
+                raise ChargeOutcomeRejected("Outcome is outside this activity's confirmation cohort")
+            if not self._payment.is_new_outcome(charge, result):
+                return None
+
+            run = charge.run
+            if activity.confirmation_state not in {"payment_processing", "cancelled"} or run.state not in {
+                "collecting", "compensating",
+            }:
+                raise ChargeOutcomeRejected("Outcome is incompatible with initial confirmation")
+            cohort = read_confirmation_cohort(session, run.id)
+            if len(cohort) != activity.minimum_participants or any(
+                member.enrollment.activity_id != activity_id for member in cohort
+            ):
+                raise ChargeOutcomeRejected("Outcome requires an exact same-activity confirmation cohort")
+
+            checked_at = database_clock(session)
+            expired = activity.confirmation_state == "cancelled" or checked_at >= activity.enrollment_deadline_at
+            collection_authorized = run.state == "collecting" and not expired
+            if collection_authorized and (
+                charge.enrollment.participation_state != "holding_place" or charge.payment.state != "collecting"
+            ):
+                raise ChargeOutcomeRejected("Outcome is incompatible with active collection")
+            additional_id = self._payment.apply_charge_outcome(
+                session, charge, result, checked_at=checked_at, collection_authorized=collection_authorized,
+            )
+            if charge.payment.state == "failed":
+                charge.enrollment.participation_state = "removed_for_payment_failure"
+                charge.enrollment.ended_at = checked_at
+
+            if run.state == "compensating":
+                return additional_id
+            if expired:
+                run.state = "compensating"
+                run.failure_reason = "deadline_expired"
+            elif all(member.payment.state in {"succeeded", "failed"} for member in cohort):
+                # The cohort holds the same ORM objects, including the payment and enrollment just changed.
+                if any(member.payment.state == "failed" for member in cohort):
+                    run.state = "compensating"
+                    run.failure_reason = "payment_failure"
+                else:
+                    if any(
+                        member.enrollment.participation_state != "holding_place"
+                        or (member.payment.id != charge.payment.id and member.successful_attempt_id is None)
+                        for member in cohort
+                    ):
+                        raise ChargeOutcomeRejected("Confirmation requires a successful charge for every held member")
+                    confirm_activity(activity)
+                    run.state = "succeeded"
+                    run.settled_at = checked_at
+            return additional_id

@@ -142,6 +142,13 @@ def start_initial_confirmation(activity: Activity) -> None:
     activity.confirmation_state = "payment_processing"
 
 
+def confirm_activity(activity: Activity) -> None:
+    """Confirm the locked activity after Enrollment verifies the complete cohort."""
+    if activity.confirmation_state != "payment_processing":
+        raise ValueError("Activity confirmation requires payment processing")
+    activity.confirmation_state = "confirmed"
+
+
 def insert_pending_activity(
     session: Session, activity_id: UUID, court_id: UUID, schedule: ActivitySchedule,
 ) -> Activity:

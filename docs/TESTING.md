@@ -142,3 +142,16 @@ The disposable backend run passed 574 tests, including 369 PostgreSQL cases, wit
 [PostgreSQL dispatch tests](../backend/tests/integration/test_charge_dispatch.py) · [Ledger migration and concurrency tests](../backend/tests/integration/test_sim_provider_ledger.py) · [Dispatch setup](DATA_ACCESS_SETUP.md#dispatch-an-initial-charge)
 
 The disposable backend run passed 624 tests, including 410 PostgreSQL cases, with warnings treated as errors and zero skips. The frozen mobile install, lockfile comparison, TypeScript, and online Expo compatibility check passed. The repository's mobile CI gate passed all 84 tests with zero skips and zero TODOs. [Verification commands](CI_CHECKS.md#reproduce-the-backend-job)
+
+### P7.03 confirmation outcomes
+
+| Trace | Automated evidence | Coverage |
+|---|---|---|
+| FR-29–31, FR-50, UC-01, ADR-001–002 | Every member of the exact cohort must have a successful attempt with a provider reference. Concurrent duplicate and distinct results wait on the Activity lock and commit one confirmation. The final guard rejects confirmation at equality or after a lock wait that crosses the cutoff. | Internal outcome application and successful initial confirmation. |
+| FR-37–39, FR-51, NFR-07, ADR-001–003 | An original decline durably creates one additional attempt with the same amount and method under a new key. Second decline releases one place. Other eligible members can finish, and admission remains blocked during Payment Processing. Unknown responses replay the first identity. PostgreSQL verifies rollback at the attempted state, enrollment, payment, activity, and run writes, including the additional-attempt insert. | Bounded attempts and terminal enrollment removal for initial collection. |
+| FR-45, NFR-13 | Failed or expired cohorts enter Compensating. Successful charge references survive, and expired In Flight work remains recoverable through stopped resolution. Applying a late no-charge result cannot remove a held enrollment as a payment failure. | Compensation preparation. Reversal execution, settlement, and end-to-end payment consistency require later tasks. |
+| FR-52 | The existing processing state remains in effect when payment failure frees a place. | Player cancellation and its processing guard belong to P8.01. |
+
+[PostgreSQL outcome tests](../backend/tests/integration/test_confirmation_outcomes.py) · [Outcome unit tests](../backend/tests/test_confirmation_outcomes.py) · [Transaction setup](DATA_ACCESS_SETUP.md#apply-initial-confirmation-outcomes)
+
+The disposable backend run passed 660 tests, including 441 PostgreSQL cases, with warnings treated as errors and zero skips. The frozen mobile install, lockfile comparison, TypeScript, and online Expo compatibility check passed. The repository's mobile CI gate passed all 84 tests with zero skips and zero TODOs. [Verification commands](CI_CHECKS.md#reproduce-the-backend-job)
