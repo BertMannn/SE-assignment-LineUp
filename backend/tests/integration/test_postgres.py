@@ -24,6 +24,7 @@ ACTIVITY_REVISION = "0002_activity_schedule"
 AVAILABILITY_REVISION = "0003_availability_data"
 CONFIRMATION_REVISION = "0004_confirmation_cohort"
 SIMULATOR_REVISION = "0005_sim_provider_ledger"
+ADJUSTMENTS_REVISION = "0006_payment_adjustments"
 IDENTITY_TABLES = {"alembic_version", "courts", "users", "venues"}
 
 
@@ -175,14 +176,15 @@ def test_alembic_upgrade_to_head_on_fresh_database(
     postgres_engine: Engine, alembic_config: Config
 ) -> None:
     revisions = ScriptDirectory.from_config(alembic_config)
-    assert revisions.get_heads() == [SIMULATOR_REVISION]
+    assert revisions.get_heads() == [ADJUSTMENTS_REVISION]
+    assert revisions.get_revision(ADJUSTMENTS_REVISION).down_revision == SIMULATOR_REVISION
     assert revisions.get_revision(SIMULATOR_REVISION).down_revision == CONFIRMATION_REVISION
     assert revisions.get_revision(CONFIRMATION_REVISION).down_revision == AVAILABILITY_REVISION
     assert revisions.get_revision(AVAILABILITY_REVISION).down_revision == ACTIVITY_REVISION
     assert revisions.get_revision(ACTIVITY_REVISION).down_revision == IDENTITY_REVISION
     expected_tables = IDENTITY_TABLES | {
         "activities", "enrollments", "payment_methods", "confirmation_runs", "payments", "payment_attempts",
-        "sim_provider_operations",
+        "sim_provider_operations", "payment_adjustments",
     }
     with postgres_engine.begin() as connection:
         assert inspect(connection).get_table_names() == []
@@ -192,7 +194,7 @@ def test_alembic_upgrade_to_head_on_fresh_database(
         alembic_config.attributes["connection"] = connection
         command.upgrade(alembic_config, "head")
         assert connection.get_transaction() is transaction and transaction.is_active
-        assert MigrationContext.configure(connection).get_current_heads() == (SIMULATOR_REVISION,)
+        assert MigrationContext.configure(connection).get_current_heads() == (ADJUSTMENTS_REVISION,)
         assert set(inspect(connection).get_table_names()) == expected_tables
         installed_extension = btree_gist_oid(connection)
         assert installed_extension is not None
@@ -204,7 +206,7 @@ def test_alembic_upgrade_to_head_on_fresh_database(
         assert inspect(connection).get_table_names() == ["alembic_version"]
         assert btree_gist_oid(connection) == installed_extension
         command.upgrade(alembic_config, "head")
-        assert MigrationContext.configure(connection).get_current_heads() == (SIMULATOR_REVISION,)
+        assert MigrationContext.configure(connection).get_current_heads() == (ADJUSTMENTS_REVISION,)
         assert set(inspect(connection).get_table_names()) == expected_tables
         assert connection.get_transaction() is transaction and transaction.is_active
         transaction.rollback()

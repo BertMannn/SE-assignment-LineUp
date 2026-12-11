@@ -45,6 +45,7 @@ def charge_request():
 
 def test_ledger_revision_round_trip_preserves_domain_history(postgres_engine, alembic_config):
     revision = "0004_confirmation_cohort"
+    ledger_revision = "0005_sim_provider_ledger"
     with postgres_engine.connect() as connection, connection.begin() as transaction:
         alembic_config.attributes["connection"] = connection
         command.upgrade(alembic_config, revision)
@@ -56,10 +57,10 @@ def test_ledger_revision_round_trip_preserves_domain_history(postgres_engine, al
         connection.execute(ATTEMPTS.insert(), attempt_values(payment["id"]))
         original = {
             table: connection.execute(select(table).order_by(table.c.id)).all()
-            for table in Base.metadata.sorted_tables if table is not OPERATIONS
+            for table in Base.metadata.sorted_tables if table.name not in {OPERATIONS.name, "payment_adjustments"}
         }
         domain_schema = set(inspect(connection).get_table_names())
-        command.upgrade(alembic_config, "head")
+        command.upgrade(alembic_config, ledger_revision)
         connection.execute(OPERATIONS.insert(), operation_values())
         foreign_keys = inspect(connection).get_foreign_keys(OPERATIONS.name)
         assert [(key["referred_table"], key["options"]) for key in foreign_keys] == [
@@ -68,7 +69,7 @@ def test_ledger_revision_round_trip_preserves_domain_history(postgres_engine, al
 
         for operation, target, expected in (
             (command.downgrade, revision, domain_schema),
-            (command.upgrade, "head", domain_schema | {OPERATIONS.name}),
+            (command.upgrade, ledger_revision, domain_schema | {OPERATIONS.name}),
         ):
             operation(alembic_config, target)
             assert set(inspect(connection).get_table_names()) == expected

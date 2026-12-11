@@ -26,3 +26,22 @@ def record_charge_decision(
         return inserted
     # The unique index waited for a concurrent decision. Read it in a new Read Committed snapshot.
     return session.get_one(SimProviderOperation, operation_key)
+
+
+def record_adjustment(
+    session: Session, *, operation_key: str, kind: str, amount_minor: int, target_charge_key: str,
+) -> SimProviderOperation | None:
+    statement = (
+        insert(SimProviderOperation)
+        .values(
+            operation_key=operation_key, kind=kind, amount_minor=amount_minor, target_charge_key=target_charge_key,
+            outcome="succeeded", decided_at=func.clock_timestamp(),
+        )
+        .on_conflict_do_nothing()
+        .returning(SimProviderOperation)
+    )
+    inserted = session.scalars(statement).one_or_none()
+    if inserted is not None:
+        return inserted
+    # The operation key or the unique successful adjustment for the charge won the race.
+    return find_operation(session, operation_key)

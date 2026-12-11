@@ -296,6 +296,43 @@ class PaymentAttempt(Base):
     provider_reference: Mapped[str | None] = mapped_column(Text)
 
 
+class PaymentAdjustment(Base):
+    __tablename__ = "payment_adjustments"
+    __table_args__ = (
+        UniqueConstraint("charge_attempt_id", name="uq_payment_adjustments_charge_attempt"),
+        CheckConstraint("kind IN ('refund', 'reversal')", name="ck_payment_adjustments_kind"),
+        CheckConstraint(
+            "state IN ('requested', 'resolving', 'succeeded', 'needs_attention')",
+            name="ck_payment_adjustments_state",
+        ),
+        CheckConstraint(
+            "(state = 'succeeded' AND completed_at IS NOT NULL AND completed_at >= requested_at "
+            "AND provider_reference IS NOT NULL AND provider_reference <> '') OR "
+            "(state <> 'succeeded' AND completed_at IS NULL AND provider_reference IS NULL)",
+            name="ck_payment_adjustments_completion",
+        ),
+        CheckConstraint(
+            "(state = 'needs_attention' AND last_error_code IS NOT NULL "
+            "AND last_error_code ~ '^[a-z][a-z0-9_]{0,63}$') OR "
+            "(state <> 'needs_attention' AND last_error_code IS NULL)",
+            name="ck_payment_adjustments_error_code",
+        ),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    charge_attempt_id: Mapped[UUID] = mapped_column(
+        ForeignKey(
+            "payment_attempts.id", name="fk_payment_adjustments_charge_attempt", ondelete="RESTRICT",
+        )
+    )
+    kind: Mapped[str] = mapped_column(Text)
+    state: Mapped[str] = mapped_column(Text)
+    requested_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    provider_reference: Mapped[str | None] = mapped_column(Text)
+    last_error_code: Mapped[str | None] = mapped_column(Text)
+
+
 class SimProviderOperation(Base):
     __tablename__ = "sim_provider_operations"
     __table_args__ = (

@@ -6,13 +6,17 @@ from uuid import UUID, uuid4
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.data_access.accounts import find_current_account
+from app.data_access.adjustments import CompensationCharge, add_adjustments
 from app.data_access.models import Payment as PaymentRecord
-from app.data_access.models import PaymentAttempt
+from app.data_access.models import PaymentAdjustment, PaymentAttempt
 from app.data_access.payment_methods import insert_payment_method, list_payment_methods, lock_owned_method
 from app.data_access.payments import (
     InitialCharge, add_initial_collection, add_payment_attempt, read_latest_payment_sequences,
 )
-from app.integrations.payment_provider import ChargeRequest, ChargeResult, IPaymentProvider, PaymentProviderUnavailable
+from app.integrations.payment_provider import (
+    AdjustmentErrorCode, AdjustmentRejected, AdjustmentRequest, AdjustmentResult, ChargeRequest, ChargeResult,
+    IPaymentProvider, OperationPayloadConflict, PaymentProviderUnavailable,
+)
 
 
 class PaymentAccountNotFound(LookupError):
@@ -33,6 +37,10 @@ class ChargeDispatchRejected(RuntimeError):
 
 class ChargeOutcomeRejected(RuntimeError):
     """A provider outcome is incompatible with the attempt or its stored result."""
+
+
+class AdjustmentStateRejected(RuntimeError):
+    """The reversal cannot take the requested transition in its current state."""
 
 
 @dataclass(frozen=True)
@@ -87,6 +95,38 @@ def _charge_request(charge: InitialCharge) -> ChargeRequest:
 
 def _valid_attempt_order(charge: InitialCharge) -> bool:
     return charge.attempt.attempt_no == 1 or (charge.attempt.attempt_no == 2 and charge.original_declined)
+
+
+def request_reversals(session: Session, charges: Sequence[CompensationCharge], checked_at: datetime) -> None:
+    adjustments = [
+        PaymentAdjustment(
+            id=uuid4(), charge_attempt_id=charge.attempt.id, kind="reversal", state="requested",
+            requested_at=checked_at,
+        )
+        for charge in charges if charge.attempt.state == "succeeded" and charge.adjustment is None
+    ]
+    add_adjustments(session, adjustments)
+
+
+def stop_cohort_charges(charges: Sequence[CompensationCharge], checked_at: datetime) -> None:
+    in_flight = {charge.payment.id for charge in charges if charge.attempt.state == "in_flight"}
+    for charge in charges:
+        # A Ready attempt cannot have reached the provider through the Activity-locked preparation phase.
+        if charge.attempt.state == "ready":
+            charge.attempt.state = "suppressed"
+            charge.attempt.resolved_at = checked_at
+        if charge.payment.state in {"queued", "collecting", "stopping"}:
+            charge.payment.state = "stopping" if charge.payment.id in in_flight else "stopped"
+
+
+def _reversal_request(charge: CompensationCharge) -> AdjustmentRequest:
+    adjustment, attempt = charge.adjustment, charge.attempt
+    if adjustment is None or adjustment.kind != "reversal" or attempt.state != "succeeded" or not attempt.provider_reference:
+        raise AdjustmentStateRejected("Reversal requires a successful charge reference")
+    return AdjustmentRequest(
+        kind="reversal", operation_key=f"reversal:{adjustment.id}",
+        target_charge_key=attempt.provider_reference, amount_minor=charge.payment.amount_minor,
+    )
 
 
 class Payment:
@@ -163,6 +203,57 @@ class Payment:
     def resolve_or_suppress_charge(self, request: ChargeRequest) -> ChargeResult:
         """Resolve a stopped charge outside the domain transaction."""
         return self._provider.resolve_or_suppress_charge(request)
+
+    def prepare_reversal(self, charge: CompensationCharge, *, resume: bool) -> AdjustmentRequest:
+        request = _reversal_request(charge)
+        adjustment = charge.adjustment
+        allowed = {"requested", "resolving"} if not resume else {"needs_attention"}
+        if adjustment is None or adjustment.state not in allowed:
+            raise AdjustmentStateRejected("Reversal is unavailable for dispatch")
+        adjustment.state = "resolving"
+        adjustment.last_error_code = None
+        return request
+
+    def execute_reversal(self, request: AdjustmentRequest) -> AdjustmentResult | AdjustmentErrorCode:
+        try:
+            return self._provider.reverse(request)
+        except AdjustmentRejected as error:
+            return error.code
+        except OperationPayloadConflict:
+            return "payload_conflict"
+
+    def apply_reversal_outcome(
+        self, charge: CompensationCharge, request: AdjustmentRequest,
+        result: AdjustmentResult | AdjustmentErrorCode, checked_at: datetime,
+    ) -> bool:
+        if request != _reversal_request(charge):
+            raise AdjustmentStateRejected("Outcome does not match the stored reversal")
+        adjustment = charge.adjustment
+        if adjustment is None:
+            raise AdjustmentStateRejected("Reversal is missing")
+        if isinstance(result, AdjustmentResult):
+            if result.operation_key != request.operation_key or not result.provider_reference:
+                raise AdjustmentStateRejected("Outcome does not identify this reversal")
+            if adjustment.state == "succeeded":
+                if adjustment.provider_reference != result.provider_reference:
+                    raise AdjustmentStateRejected("Outcome conflicts with the completed reversal")
+                return False
+            if adjustment.state not in {"resolving", "needs_attention"}:
+                raise AdjustmentStateRejected("Reversal has not been dispatched")
+            adjustment.state = "succeeded"
+            adjustment.completed_at = checked_at
+            adjustment.provider_reference = result.provider_reference
+            adjustment.last_error_code = None
+        else:
+            if result not in {"provider_rejected", "invalid_target", "already_adjusted", "payload_conflict"}:
+                raise AdjustmentStateRejected("Reversal outcome has an unknown diagnostic code")
+            if adjustment.state in {"succeeded", "needs_attention"}:
+                return False
+            if adjustment.state != "resolving":
+                raise AdjustmentStateRejected("Reversal has not been dispatched")
+            adjustment.state = "needs_attention"
+            adjustment.last_error_code = result
+        return True
 
     def list_methods(self, account_id: UUID) -> list[RegisteredMethod]:
         with self._sessions() as session:

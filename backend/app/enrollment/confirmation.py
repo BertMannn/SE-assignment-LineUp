@@ -4,8 +4,10 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.activity.service import confirm_activity, lock_activity_for_enrollment
 from app.data_access.activities import database_clock
+from app.data_access.adjustments import read_compensation_charges
 from app.data_access.payments import read_confirmation_cohort, read_initial_charge
-from app.modules.payment import ChargeOutcomeRejected, ChargeResult, Payment
+from app.data_access.recovery import request_recovery
+from app.modules.payment import ChargeOutcomeRejected, ChargeResult, Payment, request_reversals
 
 from .charge_dispatch import EnrollmentChargeDispatch
 
@@ -68,24 +70,26 @@ class EnrollmentConfirmation:
                 charge.enrollment.participation_state = "removed_for_payment_failure"
                 charge.enrollment.ended_at = checked_at
 
-            if run.state == "compensating":
-                return additional_id
-            if expired:
-                run.state = "compensating"
-                run.failure_reason = "deadline_expired"
-            elif all(member.payment.state in {"succeeded", "failed"} for member in cohort):
-                # The cohort holds the same ORM objects, including the payment and enrollment just changed.
-                if any(member.payment.state == "failed" for member in cohort):
+            if run.state == "collecting":
+                if expired:
                     run.state = "compensating"
-                    run.failure_reason = "payment_failure"
-                else:
-                    if any(
-                        member.enrollment.participation_state != "holding_place"
-                        or (member.payment.id != charge.payment.id and member.successful_attempt_id is None)
-                        for member in cohort
-                    ):
-                        raise ChargeOutcomeRejected("Confirmation requires a successful charge for every held member")
-                    confirm_activity(activity)
-                    run.state = "succeeded"
-                    run.settled_at = checked_at
+                    run.failure_reason = "deadline_expired"
+                elif all(member.payment.state in {"succeeded", "failed"} for member in cohort):
+                    # The cohort includes the same ORM objects as the result just applied.
+                    if any(member.payment.state == "failed" for member in cohort):
+                        run.state = "compensating"
+                        run.failure_reason = "payment_failure"
+                    else:
+                        if any(
+                            member.enrollment.participation_state != "holding_place"
+                            or (member.payment.id != charge.payment.id and member.successful_attempt_id is None)
+                            for member in cohort
+                        ):
+                            raise ChargeOutcomeRejected("Confirmation requires a successful charge for every held member")
+                        confirm_activity(activity)
+                        run.state = "succeeded"
+                        run.settled_at = checked_at
+            if run.state == "compensating":
+                request_reversals(session, read_compensation_charges(session, run.id), checked_at)
+                request_recovery(session)
             return additional_id

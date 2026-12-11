@@ -15,6 +15,7 @@ from app.data_access.enrollments import (
     add_confirmation_run, find_enrollment, insert_held_enrollment, read_held_enrollment_ids, read_held_places,
 )
 from app.data_access.models import Activity, ConfirmationRun, Enrollment
+from app.data_access.recovery import request_recovery
 from app.modules.payment import authorize_enrollment_method, prepare_confirmation_payments
 
 
@@ -93,6 +94,7 @@ def _prepare_initial_confirmation(session: Session, activity: Activity, checked_
     prepare_confirmation_payments(
         session, run_id=run.id, enrollment_ids=cohort_ids, amount_minor=activity.price_minor, created_at=checked_at,
     )
+    request_recovery(session)
 
 
 class EnrollmentAdmission:
