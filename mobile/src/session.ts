@@ -4,6 +4,8 @@ import type { DiscoveryApi, DiscoveryResult } from './discoveryApi.ts';
 import type { SessionStorage, StoredSession } from './sessionStorage.ts';
 import type { Activity, Facilities, PublicationApi, PublicationInput, PublicationResult } from './publicationApi.ts';
 import { emptyPublicationEditor, failedPublicationEditor, type PublicationEditor } from './publicationForm.ts';
+import { PaymentMethodsController } from './paymentMethods.ts';
+import type { MethodResult, PaymentMethodsApi } from './paymentMethodsApi.ts';
 
 type Action = 'login' | 'register';
 export type SessionState =
@@ -70,14 +72,18 @@ export class SessionController {
   private readonly discoveryApi?: DiscoveryApi;
   readonly discovery = new DiscoveryController();
   private discoveryAuthorityRechecked?: string;
+  readonly paymentMethods = new PaymentMethodsController();
+  private methodsAuthorityRechecked?: string;
+  private readonly methodsApi?: PaymentMethodsApi;
 
   constructor(api: AuthApi, storage: SessionStorage, clock: Clock = wallClock, publicationApi?: PublicationApi,
-              discoveryApi?: DiscoveryApi) {
+              discoveryApi?: DiscoveryApi, methodsApi?: PaymentMethodsApi) {
     this.api = api;
     this.storage = storage;
     this.clock = clock;
     this.publicationApi = publicationApi;
     this.discoveryApi = discoveryApi;
+    this.methodsApi = methodsApi;
   }
 
   getSnapshot = (): SessionState => this.state;
@@ -90,7 +96,45 @@ export class SessionController {
   private update(state: SessionState) {
     this.state = state;
     this.updateDiscoveryAccess(state);
+    this.updateMethodsAccess(state);
     this.notify();
+  }
+
+  private updateMethodsAccess(state: SessionState) {
+    const api = this.methodsApi;
+    const stored = this.activeSession;
+    if (state.kind !== 'authenticated' || state.account.role !== 'player' || !api || !stored) {
+      const retain = state.kind === 'restoring' || state.kind === 'restore-error';
+      if (!retain) this.methodsAuthorityRechecked = undefined;
+      this.paymentMethods.setAccess(undefined, retain);
+      return;
+    }
+    if (this.methodsAuthorityRechecked !== state.account.id) this.methodsAuthorityRechecked = undefined;
+    this.paymentMethods.setAccess({
+      accountId: state.account.id,
+      list: signal => this.requestMethods(state, signal, () => api.list(stored.token, signal)),
+      register: signal => this.requestMethods(state, signal, () => api.register(stored.token, signal)),
+    });
+  }
+
+  private async requestMethods<T>(state: Extract<SessionState, { kind: 'authenticated' }>, signal: AbortSignal,
+                                  send: () => Promise<MethodResult<T>>): Promise<MethodResult<T>> {
+    if (this.state !== state || signal.aborted) return { ok: false, reason: 'cancelled' };
+    const result = await send();
+    if (this.state !== state || signal.aborted) return { ok: false, reason: 'cancelled' };
+    if (result.ok) {
+      this.methodsAuthorityRechecked = undefined;
+    } else if (result.reason === 'invalid-session') {
+      const operation = this.begin({ kind: 'signing-out' });
+      await this.remove(operation, authMessages['invalid-session']);
+    } else if (result.reason === 'role-forbidden') {
+      this.paymentMethods.clearProtectedData();
+      if (this.methodsAuthorityRechecked !== state.account.id) {
+        this.methodsAuthorityRechecked = state.account.id;
+        void this.restore();
+      }
+    }
+    return result;
   }
 
   private updateDiscoveryAccess(state: SessionState) {
@@ -431,6 +475,8 @@ export class SessionController {
     this.discardPublication();
     this.discoveryAuthorityRechecked = undefined;
     this.discovery.setAccess(undefined);
+    this.methodsAuthorityRechecked = undefined;
+    this.paymentMethods.setAccess(undefined);
     if (this.state.kind !== 'logout-error') this.update({ kind: 'restoring' });
     if (writing) {
       // Native writes cannot be aborted, so queue removal before a later restore.

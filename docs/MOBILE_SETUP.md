@@ -53,3 +53,9 @@ P4.03 covers FR-04, FR-09–FR-11, FR-47–FR-49, NFR-10–NFR-11, UC-05 and ADR
 The project owner verified LineUp on a physical iPhone running iOS 27.2 and Expo Go 58.0.5, connected over Metro LAN to the Windows development host. LineUp opened to **Discover**, both tabs worked, missing configuration displayed the expected message, and an unreachable HTTPS origin displayed **Unable to reach the backend over HTTPS.** **Retry** worked without crashing. The owner captured three screenshots. P2.07 subsequently verified trusted backend HTTPS on the iPhone 17. Android physical-device execution remains pending. [P2.07 device evidence](EXPO_HTTPS_VERIFICATION.md#expo-go-evidence)
 
 Use the [local HTTPS guide](LOCAL_HTTPS.md) to prepare the iPhone and set its API origin.
+
+## Simulated payment methods
+
+Sign in as a Player and open **Account → Payment methods**. The app lists owned simulated methods in registration order. Use **Register simulated method** to create a method and tap a listed method to select it. Selection stays in memory for the current Player and is reconciled against the refreshed list after a successful session check. Sign-out, account changes, and role changes clear it.
+
+If registration has an uncertain outcome, the app refreshes the list without resending the POST. If that refresh fails, use **Refresh methods**. Registration becomes available again after a successful refresh. Check for the earlier method before choosing whether to register another. The screen collects no card information and processes no real payments. Join activity remains disabled at this checkpoint. [Approved Payment API](API_CONTRACTS.md#payment-module) · [iPhone checkpoint](EXPO_HTTPS_VERIFICATION.md#p603-iphone-payment-methods-checkpoint)

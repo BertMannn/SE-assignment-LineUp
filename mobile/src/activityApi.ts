@@ -24,7 +24,7 @@ export function isCourt(value: unknown): value is Court {
     typeof value.label === 'string' && (value.kind === 'court' || value.kind === 'field');
 }
 
-function isUtcTimestamp(value: unknown): value is string {
+export function isUtcTimestamp(value: unknown): value is string {
   if (typeof value !== 'string' || !/^(?!0000)\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|\+00:00)$/.test(value)) {
     return false;
   }

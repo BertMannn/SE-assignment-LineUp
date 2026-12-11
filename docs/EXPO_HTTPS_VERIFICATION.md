@@ -322,3 +322,53 @@ The operator deliberately expired badminton's enrollment deadline in the disposa
 The final read-only database check found both activities Pending. The badminton enrollment deadline was `2026-12-11 11:19:28.670558+00` after the intentional update, and the football deadline was `2026-12-15 17:00:00+00`. The database contained one Player, two Venue Managers, zero enrollments, and zero payment methods. Periodic cancellation, enrollment and payment acceptance, and physical Android testing remain outside this evidence. Removal of the temporary certificate profile from the phone is unconfirmed.
 
 After the database check, the checkpoint Metro process, Compose project, isolated volumes, and temporary files were removed. The original development container IDs and states, volume names, and environment file hashes matched before and after cleanup.
+
+## P6.03 iPhone payment methods checkpoint
+
+The isolated Compose project was `lineup-p603-device`. The app used `exp://192.168.0.205:8085` and the HTTPS API origin `https://192.168.0.205:8447`. The public certificate was exported to `.toolchain/p603-device/root.cer` with DER SHA-256 `2BDB4BCDF4D82F9FCB7C65FB855EE6ED2D0FC8F4D34C48AC6EE64F1F9CAA118D`. Separately from the device observations, the host verified certificate rejection without trust and verified that dropping a committed POST response left exactly one method retrievable by GET. The automated mobile test verified the GET, POST, GET request sequence and the separate deliberate POST.
+
+### Operator procedure used for this checkpoint
+
+1. Connect the iPhone to the host Wi-Fi. Hash the public file with `Get-FileHash -Algorithm SHA256 -LiteralPath .toolchain/p603-device/root.cer`. Transfer only that file privately, verify the received file against the fingerprint above, install the profile, then enable full trust under **Settings → General → About → Certificate Trust Settings**. [Certificate comparison and trust procedure](#controlled-iphone-check)
+2. Open `exp://192.168.0.205:8085` in Expo Go and grant Local Network access. Tap **Backend health → Check backend** and confirm **Backend is responding**.
+3. Register and sign in as a disposable Player such as `p603.player@example.test`. Keep the password local. Open **Account → Payment methods**, check the empty state, register one simulated method, select it, and refresh. Verify the selection stays on the same row. Background and foreground the app and check that the selection returns after session and list refresh.
+4. On the host, activate the response-drop configuration using the commands below. Keep the methods screen open. Tap **Register simulated method** once. Check that the app refreshes the list, that exactly one new method appears, and that the app asks you to check the list before deliberately registering again. Select the recovered method. Restore the normal proxy configuration before continuing.
+5. To check a failed recovery, start on the loaded methods screen, stop only the isolated Caddy service with `docker @p603 stop caddy`, and tap **Register simulated method**. Verify that the unknown-outcome message appears, refresh fails, and registration stays disabled. Restart Caddy with `docker @p603 start caddy` and tap **Refresh methods**. Verify registration becomes available after the GET succeeds. For this disconnected attempt the list should have the same count. Use a separate deliberate tap to register again.
+6. Sign out. Register and sign in as a second disposable Player, then verify the list is empty and no method is selected. If checking the Venue Manager shell, provision demo managers on this checkpoint only with `docker @p603 exec api python -m app.provision_demo`, choose passwords at the hidden prompts, then sign in as `manager.harbor@example.test`. Verify **Account** has no Payment methods action.
+7. Record the device model, iOS and Expo Go versions, local time, fingerprint comparison, and observed outcomes. Keep passwords and tokens out of screenshots and notes.
+
+```powershell
+$p603 = @('compose','-p','lineup-p603-device','--env-file','.toolchain/p603-device/device.env','-f','compose.yaml','-f','.toolchain/p603-device/ports.compose.yaml')
+$p603Files = '.toolchain/p603-device'
+# Drop only successful registration responses after the API commits.
+Copy-Item "$p603Files/drop-response.Caddyfile" "$p603Files/Caddyfile" -Force
+docker @p603 up -d --wait --no-deps --force-recreate caddy
+```
+
+After observing the recovery, restore normal HTTPS in the same PowerShell session.
+
+```powershell
+Copy-Item "$p603Files/normal.Caddyfile" "$p603Files/Caddyfile" -Force
+docker @p603 up -d --wait --no-deps --force-recreate caddy
+```
+
+### P6.03 physical iPhone observations
+
+The operator completed the checkpoint on 11 December 2026 at approximately 13:35–13:50 Copenhagen time. The operator confirmed the matching certificate fingerprint and successful trusted HTTPS. The iPhone model, iOS version, and installed Expo Go version were unconfirmed for this run.
+
+- `player@example.test` registered and signed in, then opened **Account → Payment methods**. The list was empty, the simulation disclaimer was visible, and the screen asked for no card details. The first registration succeeded. The operator explicitly selected it and observed the row highlight after manual refresh and foreground session revalidation.
+- With the response-drop proxy configuration active, one registration tap produced exactly one additional method. The app displayed “Methods refreshed. Check the list for your registration and select a method. If needed, register another explicitly.” The original selection stayed visible and registration became available after recovery. The result is consistent with the separate host and automated GET recovery evidence.
+- The operator restored normal proxy configuration, stopped only Caddy, and attempted registration. The app displayed “The registration outcome is unknown. Refresh your methods before registering again.” and “Unable to refresh payment methods. Try refreshing again.” **Refresh methods** remained enabled and **Register simulated method** appeared disabled. After restarting Caddy, the operator refreshed and deliberately registered again. The final screenshot showed three methods, the third selected, registration enabled, and no remaining connection error.
+- The second Player, `p603.player2@example.test`, saw an empty list with no inherited selection. After provisioning demo managers in the isolated database, `manager.harbor@example.test` showed the Venue Manager role and Venue navigation. Its Account screen lacked a Payment methods action.
+
+The operator's read-only database query and an independent pre-cleanup check of `lineup_p603` agreed on all three persisted methods. UTC timestamps and UUID prefixes matched the screenshot evidence.
+
+| Method UUID prefix | Registered at (UTC) | Observed action |
+|---|---|---|
+| `4240bb2b` | `2026-12-11 12:35:21.029366+00` | Normal registration |
+| `3703afc6` | `2026-12-11 12:41:36.334636+00` | Registration with lost response |
+| `9d55c0ff` | `2026-12-11 12:47:24.519777+00` | Deliberate registration after recovery |
+
+`player@example.test` owned all three methods. The second Player and both demo managers, `manager.harbor@example.test` and `manager.meadow@example.test`, owned zero. The disconnected attempt persisted no extra method. Activities and enrollments both totaled zero. The device evidence covers simulated registration and selection. Physical Android, real-provider compatibility, payment collection, and enrollment acceptance remain outside this checkpoint.
+
+After confirming the database evidence, the host stopped the checkpoint Metro process and removed the Compose project, isolated database and CA volumes, checkpoint image, and temporary files. Ports 8085 and 8447 were closed. The original development container identities and states, volume identities, and local configuration hashes matched before and after cleanup. Removal of the temporary CA profile from the physical iPhone remains unconfirmed.
