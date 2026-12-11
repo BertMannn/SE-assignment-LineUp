@@ -9,6 +9,8 @@ from .authentication.service import Authentication
 from .authentication.tokens import AccessTokens
 from .config import ConfigurationError, load_settings
 from .data_access.database import create_database_engine, create_session_factory
+from .integrations.payment_provider import SimulatedPaymentProvider
+from .modules.payment import Payment
 from .modules.publication import ActivityPublication
 from .venue.service import VenueAccess
 
@@ -21,6 +23,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.venue_access = None
     app.state.activity_discovery = None
     app.state.activity_publication = None
+    app.state.payment = None
     engine = None
     try:
         try:
@@ -35,10 +38,12 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             app.state.venue_access = VenueAccess(sessions)
             app.state.activity_discovery = ActivityDiscovery(sessions)
             app.state.activity_publication = ActivityPublication(sessions)
+            app.state.payment = Payment(sessions, SimulatedPaymentProvider())
         yield
     finally:
         if engine is not None:
             engine.dispose()
+        del app.state.payment
         del app.state.activity_publication
         del app.state.activity_discovery
         del app.state.venue_access

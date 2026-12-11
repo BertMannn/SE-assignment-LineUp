@@ -78,3 +78,16 @@ Evidence comes from `backend/tests/integration/test_discovery_api.py` and `backe
 | FR-18, ADR-001 | State tests cover stale results, the disabled join affordance, request cancellation, foreground revalidation, sign-out, and account and role changes. The manager publication regressions remain in the mobile suite. |
 
 `mobile/tests/discovery.test.mjs` exercises the transport with a mocked fetch, presentation functions and state transitions. Native Metro exports verify bundling. The operator verified trusted HTTPS, discovery, filtering, details, and session isolation on an iPhone. After the controlled deadline update, the on-device check refreshed an already-open detail screen. Direct navigation from a stale card remains automated coverage. Enrollment acceptance remains part of later tasks. [P5.03 iPhone observations](EXPO_HTTPS_VERIFICATION.md#p503-operator-observations-on-11-december-2026)
+
+### P6.01 simulated payment methods
+
+| Trace | Automated evidence | Coverage |
+|---|---|---|
+| FR-27, UC-10 | PostgreSQL API tests cover registration and persistence, exact envelopes and statuses, ordered owner-only lists, current Player authorization and recovery by GET after a lost POST response. A deliberate subsequent registration creates a second method. | Simulated backend registration and listing. Mobile registration and selection belong to P6.03. |
+| FR-18, UC-01 | A Player can obtain their own persisted method through the public API. | Payment method prerequisite. Enrollment acceptance belongs to the later enrollment tasks. |
+| NFR-05 | Unit tests check opaque reference generation. API and schema checks verify reference confinement, rejection of card and other unknown fields, and sanitized responses and logs for rejected inputs and internal failures. | Registration and listing paths. |
+| ADR-003 | Tests cover the simulator's failure mapping, invocation without a domain transaction, role changes during the call, and rollback on a PostgreSQL constraint failure. | Registration Adapter. P7.02 covers the simulator ledger and dispatch. |
+
+Focused evidence is in [provider unit tests](../backend/tests/test_payment_provider.py) and [PostgreSQL API tests](../backend/tests/integration/test_payment_api.py). [Registration setup](DATA_ACCESS_SETUP.md#register-and-list-simulated-payment-methods) · [Adapter implementation](IMPLEMENTATION_PLAN.md#gof-pattern-opportunities-and-evidence)
+
+Local verification passed 490 backend tests, including 294 PostgreSQL cases, with warnings treated as errors and zero skips. The frozen mobile install, TypeScript, online Expo compatibility check and all 75 mobile tests passed with zero skips. [Verification commands](CI_CHECKS.md#reproduce-the-backend-job)

@@ -129,6 +129,8 @@ Run P9.01 before optional work. Select Should-have tasks according to time and v
 
 Check that each claimed pattern is visible in the actual implementation and solves a different problem. Keep requirement, use case, test, commit or PR and evidence links together in the exam materials. Track work in Git issues, branches and PRs, and keep team assignments open.
 
+P6.01 implements the registration part of the Adapter. `SimulatedPaymentProvider` converts secure random generation into the opaque method reference and translates entropy failure into the provider interface's failure type. Payment accepts an `IPaymentProvider` at construction. A test substitute exercises the registration interface and verifies the transaction boundary during a role change. Real-provider compatibility, collection and ledger behavior remain outside this evidence. [P6.01 evidence](TESTING.md#p601-simulated-payment-methods)
+
 ## Remaining approvals and access checks
 
 - Backlog approval gates P2.01. Confirm the demo mobile host and local network reachability during Phase 2. Device CA trust is a concrete exit gate, with an Android debug-build fallback.
