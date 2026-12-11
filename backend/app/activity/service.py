@@ -129,6 +129,12 @@ def affected_activities(
                 yield activity
 
 
+def lock_activity_for_enrollment(session: Session, activity_id: UUID) -> Activity | None:
+    if not lock_activities(session, [activity_id]):
+        return None
+    return read_locked_activity(session, activity_id)
+
+
 def insert_pending_activity(
     session: Session, activity_id: UUID, court_id: UUID, schedule: ActivitySchedule,
 ) -> Activity:

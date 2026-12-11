@@ -1,7 +1,154 @@
-from sqlalchemy.orm import Session
+from dataclasses import dataclass
+from datetime import datetime
+from time import sleep
+from typing import Literal
+from uuid import RFC_4122, UUID
 
+from sqlalchemy.exc import DBAPIError, IntegrityError
+from sqlalchemy.orm import Session, sessionmaker
+
+from app.activity.service import derive_activity_availability, lock_activity_for_enrollment
+from app.data_access.accounts import find_current_account
 from app.data_access.activities import database_clock
-from app.data_access.models import Activity
+from app.data_access.database import DatabaseConnectionError
+from app.data_access.enrollments import find_enrollment, insert_held_enrollment, read_held_places
+from app.data_access.models import Activity, Enrollment
+from app.modules.payment import authorize_enrollment_method
+
+
+RejectionCode = Literal[
+    "VALIDATION_ERROR", "INVALID_TOKEN", "ROLE_FORBIDDEN", "ACTIVITY_NOT_FOUND", "PAYMENT_METHOD_NOT_FOUND",
+    "ENROLLMENT_ID_CONFLICT", "ALREADY_ENROLLED", "ACTIVITY_FULL", "ENROLLMENT_CLOSED",
+    "ACTIVITY_PAYMENT_PROCESSING", "ACTIVITY_CANCELLED",
+]
+
+
+class EnrollmentRejected(Exception):
+    def __init__(self, code: RejectionCode) -> None:
+        self.code = code
+        super().__init__(code)
+
+
+class AdmissionRequiresPaymentWorkflow(Exception):
+    """Internal gate until threshold and Confirmed admission can commit their payment work."""
+
+
+@dataclass(frozen=True)
+class EnrollmentRecord:
+    id: UUID
+    activity_id: UUID
+    payment_method_id: UUID
+    participation_state: str
+    accepted_at: datetime
+    ended_at: datetime | None
+
+    @classmethod
+    def from_enrollment(cls, enrollment: Enrollment) -> "EnrollmentRecord":
+        return cls(
+            enrollment.id, enrollment.activity_id, enrollment.payment_method_id,
+            enrollment.participation_state, enrollment.accepted_at, enrollment.ended_at,
+        )
+
+
+@dataclass(frozen=True)
+class JoinResult:
+    enrollment: EnrollmentRecord
+    created: bool
+
+
+def _check_admission(
+    activity: Activity, *, count: int, already_held: bool, checked_at: datetime,
+) -> None:
+    availability = derive_activity_availability(
+        confirmation_state=activity.confirmation_state, enrollment_deadline_at=activity.enrollment_deadline_at,
+        maximum_participants=activity.maximum_participants, participant_count=count, checked_at=checked_at,
+    )
+    if availability.enrollment_availability == "cancelled":
+        raise EnrollmentRejected("ACTIVITY_CANCELLED")
+    if availability.enrollment_availability == "closed":
+        raise EnrollmentRejected("ENROLLMENT_CLOSED")
+    if availability.enrollment_availability == "payment_processing":
+        raise EnrollmentRejected("ACTIVITY_PAYMENT_PROCESSING")
+    if availability.enrollment_availability == "full":
+        raise EnrollmentRejected("ACTIVITY_FULL")
+    if already_held:
+        raise EnrollmentRejected("ALREADY_ENROLLED")
+    if activity.confirmation_state == "confirmed" or count + 1 >= activity.minimum_participants:
+        raise AdmissionRequiresPaymentWorkflow
+
+
+class EnrollmentAdmission:
+    def __init__(self, sessions: sessionmaker[Session]) -> None:
+        self._sessions = sessions
+
+    def join(
+        self, account_id: UUID, *, activity_id: UUID, enrollment_id: UUID, payment_method_id: UUID,
+    ) -> JoinResult:
+        """Join on behalf of an authenticated token subject supplied by the caller."""
+        if enrollment_id.variant != RFC_4122 or enrollment_id.version != 4:
+            raise EnrollmentRejected("VALIDATION_ERROR")
+
+        # Match publication's bounded retry policy for errors that guarantee an abort.
+        delays = (0.01, 0.02)
+        resolve_only = False
+        for attempt in range(len(delays) + 1):
+            try:
+                try:
+                    return self._join(account_id, activity_id, enrollment_id, payment_method_id, resolve_only=resolve_only)
+                except IntegrityError as error:
+                    state = getattr(error.orig, "sqlstate", None)
+                    constraint = getattr(getattr(error.orig, "diag", None), "constraint_name", None)
+                    if state == "23505" and constraint == "uq_enrollments_held_activity_player":
+                        raise EnrollmentRejected("ALREADY_ENROLLED") from None
+                    if state != "23505" or constraint != "enrollments_pkey":
+                        raise
+                    # The failed transaction is closed. Resolve the committed UUID in a fresh one.
+                    resolve_only = True
+                    return self._join(account_id, activity_id, enrollment_id, payment_method_id, resolve_only=True)
+            except DBAPIError as error:
+                if error.connection_invalidated:
+                    raise DatabaseConnectionError("Enrollment connection lost") from None
+                if getattr(error.orig, "sqlstate", None) not in {"40001", "40P01"}:
+                    raise
+                if attempt == len(delays):
+                    raise DatabaseConnectionError("Enrollment transaction could not complete") from None
+                sleep(delays[attempt])
+        raise AssertionError("Enrollment attempt loop exhausted")
+
+    def _join(
+        self, account_id: UUID, activity_id: UUID, enrollment_id: UUID, payment_method_id: UUID,
+        *, resolve_only: bool,
+    ) -> JoinResult:
+        with self._sessions.begin() as session:
+            activity = lock_activity_for_enrollment(session, activity_id)
+            account = find_current_account(session, account_id, lock=True)
+            if account is None:
+                raise EnrollmentRejected("INVALID_TOKEN")
+            if account.role != "player":
+                raise EnrollmentRejected("ROLE_FORBIDDEN")
+
+            existing = find_enrollment(session, enrollment_id)
+            if existing is not None and (existing.player_id, existing.activity_id, existing.payment_method_id) != (
+                account_id, activity_id, payment_method_id,
+            ):
+                raise EnrollmentRejected("ENROLLMENT_ID_CONFLICT")
+            if activity is None:
+                raise EnrollmentRejected("ACTIVITY_NOT_FOUND")
+            if existing is not None:
+                return JoinResult(EnrollmentRecord.from_enrollment(existing), created=False)
+            if resolve_only:
+                raise EnrollmentRejected("ENROLLMENT_ID_CONFLICT")
+
+            if not authorize_enrollment_method(session, account_id, payment_method_id):
+                raise EnrollmentRejected("PAYMENT_METHOD_NOT_FOUND")
+            count, already_held = read_held_places(session, activity_id, account_id)
+            checked_at = database_clock(session)
+            _check_admission(activity, count=count, already_held=already_held, checked_at=checked_at)
+            enrollment = insert_held_enrollment(
+                session, enrollment_id=enrollment_id, activity_id=activity_id, player_id=account_id,
+                payment_method_id=payment_method_id, accepted_at=checked_at,
+            )
+            return JoinResult(EnrollmentRecord.from_enrollment(enrollment), created=True)
 
 
 def expire_unconfirmed_activity(session: Session, activity: Activity) -> None:

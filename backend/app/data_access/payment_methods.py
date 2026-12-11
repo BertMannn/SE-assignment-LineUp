@@ -23,3 +23,13 @@ def list_payment_methods(session: Session, player_id: UUID) -> Sequence[tuple[UU
         .order_by(PaymentMethod.registered_at, PaymentMethod.id)
     )
     return session.execute(statement).tuples().all()
+
+
+def lock_owned_method(session: Session, player_id: UUID, method_id: UUID) -> bool:
+    # FOR KEY SHARE preserves the composite foreign key through commit.
+    statement = (
+        select(PaymentMethod.id)
+        .where(PaymentMethod.id == method_id, PaymentMethod.player_id == player_id)
+        .with_for_update(read=True, key_share=True)
+    )
+    return session.scalar(statement) is not None
