@@ -149,6 +149,19 @@ def confirm_activity(activity: Activity) -> None:
     activity.confirmation_state = "confirmed"
 
 
+def close_expired_confirmation(activity: Activity) -> None:
+    """Release the court for an expired initial confirmation under the Activity lock."""
+    if activity.confirmation_state == "payment_processing":
+        activity.confirmation_state = "cancelled"
+
+
+def reopen_after_compensation(activity: Activity) -> None:
+    """Reopen the locked activity after Enrollment settles the failed run."""
+    if activity.confirmation_state != "payment_processing":
+        raise ValueError("Reopening requires payment processing")
+    activity.confirmation_state = "pending"
+
+
 def insert_pending_activity(
     session: Session, activity_id: UUID, court_id: UUID, schedule: ActivitySchedule,
 ) -> Activity:

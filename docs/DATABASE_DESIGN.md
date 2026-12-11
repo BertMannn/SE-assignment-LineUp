@@ -100,6 +100,8 @@ Generate namespaced provider keys from the immutable Attempt or Adjustment UUID.
 
 P7.02 adds the ledger in `0005_sim_provider_ledger`. Payment derives `charge:<attempt UUID>` and the canonical payload from the prepared attempt, the stored payment amount, and the enrollment's method. Payment Integration records immutable decisions with an insert on the unique operation key. A competing insert waits for the winner, then reads that decision in a fresh Read Committed snapshot and verifies the payload. The adjustment columns and constraints reserve the approved shape for future operations. [Dispatch setup](DATA_ACCESS_SETUP.md#dispatch-an-initial-charge)
 
+P7.04 adds `payment_adjustments` and uses the existing ledger for full refunds and reversals. The provider verifies the target's successful charge and original amount. The operation key and the unique successful adjustment for that target arbitrate concurrent delivery. Enrollment and Payment check ownership and state under the Activity lock when creating and applying reversal obligations. The provider ledger remains independent of domain records. [Compensation setup](DATA_ACCESS_SETUP.md#recover-initial-confirmation-and-settle-compensation)
+
 | Condition | Recovery behavior |
 |---|---|
 | Definitive success or decline | Reuse the durable result. Only a definitive original charge decline can authorize attempt two. |

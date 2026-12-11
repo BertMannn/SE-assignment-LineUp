@@ -93,6 +93,8 @@ README.md
 
 P7.01 creates the original Ready attempts at the threshold. P7.02 commits In Flight authorization and returns a durable provider decision. P7.03 applies that decision, including one authorized second attempt, terminal payment failure, successful confirmation, or entry into Compensating. P7.04 covers reversals and settlement. FR-52 is exercised by the player cancellation path in P8.01. [P7.01 evidence](TESTING.md#p701-atomic-confirmation-cohort) · [P7.02 evidence](TESTING.md#p702-durable-charge-dispatch) · [P7.03 evidence](TESTING.md#p703-confirmation-outcomes)
 
+P7.04 persists adjustments, reverses successful initial-cohort charges, settles compensated runs, and recovers interrupted work. Its expiry handling applies to unfinished initial confirmation runs. Provider refund support is available for the player cancellation workflow in P8.01. [P7.04 evidence](TESTING.md#p704-adjustments-and-recovery)
+
 ## Phase 8 — Cancellation, refunds and deadlines
 
 | Task · effort · branch | Depends on | Objective, deliverables and traceability | Acceptance and required tests |

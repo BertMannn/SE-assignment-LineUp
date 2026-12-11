@@ -1,5 +1,5 @@
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 
 from fastapi import FastAPI
 
@@ -9,7 +9,9 @@ from .authentication.service import Authentication
 from .authentication.tokens import AccessTokens
 from .config import ConfigurationError, load_settings
 from .data_access.database import create_database_engine, create_session_factory
+from .enrollment.recovery import EnrollmentRecovery
 from .integrations.payment_provider import SimulatedPaymentProvider
+from .modules.deadline_scheduler import bound_recovery_transactions, schedule_recovery
 from .modules.payment import Payment
 from .modules.publication import ActivityPublication
 from .venue.service import VenueAccess
@@ -26,20 +28,26 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.payment = None
     engine = None
     try:
-        try:
-            tokens = AccessTokens(settings.jwt_settings())
-            engine = create_database_engine(settings.database_url)
-        except ConfigurationError:
-            # Liveness is available even when authentication cannot be configured.
-            pass
-        else:
-            sessions = create_session_factory(engine)
-            app.state.authentication = Authentication(sessions, tokens)
-            app.state.venue_access = VenueAccess(sessions)
-            app.state.activity_discovery = ActivityDiscovery(sessions)
-            app.state.activity_publication = ActivityPublication(sessions)
-            app.state.payment = Payment(sessions, SimulatedPaymentProvider(sessions))
-        yield
+        async with AsyncExitStack() as tasks:
+            try:
+                tokens = AccessTokens(settings.jwt_settings())
+                engine = create_database_engine(settings.database_url)
+            except ConfigurationError:
+                # Liveness is available even when authentication cannot be configured.
+                pass
+            else:
+                sessions = create_session_factory(engine)
+                app.state.authentication = Authentication(sessions, tokens)
+                app.state.venue_access = VenueAccess(sessions)
+                app.state.activity_discovery = ActivityDiscovery(sessions)
+                app.state.activity_publication = ActivityPublication(sessions)
+                app.state.payment = Payment(sessions, SimulatedPaymentProvider(sessions))
+
+                recovery_sessions = create_session_factory(engine)
+                bound_recovery_transactions(recovery_sessions)
+                recovery_payment = Payment(recovery_sessions, SimulatedPaymentProvider(recovery_sessions))
+                await tasks.enter_async_context(schedule_recovery(EnrollmentRecovery(recovery_sessions, recovery_payment), sessions))
+            yield
     finally:
         if engine is not None:
             engine.dispose()

@@ -155,3 +155,15 @@ The disposable backend run passed 624 tests, including 410 PostgreSQL cases, wit
 [PostgreSQL outcome tests](../backend/tests/integration/test_confirmation_outcomes.py) · [Outcome unit tests](../backend/tests/test_confirmation_outcomes.py) · [Transaction setup](DATA_ACCESS_SETUP.md#apply-initial-confirmation-outcomes)
 
 The disposable backend run passed 660 tests, including 441 PostgreSQL cases, with warnings treated as errors and zero skips. The frozen mobile install, lockfile comparison, TypeScript, and online Expo compatibility check passed. The repository's mobile CI gate passed all 84 tests with zero skips and zero TODOs. [Verification commands](CI_CHECKS.md#reproduce-the-backend-job)
+
+### P7.04 adjustments and recovery
+
+| Trace | Automated evidence | Coverage |
+|---|---|---|
+| FR-30, FR-40, NFR-07, UC-06, ADR-002–003 | Migration round trips preserve the domain and provider ledger. PostgreSQL verifies restrictive history, unique adjustment per charge, exact target and amount checks, zero-cost operations, concurrent delivery arbitration, payload conflicts, and replay through a fresh provider. | Domain reversal history and provider refund and reversal capability. Player cancellation belongs to P8.01. |
+| FR-45–46, NFR-13, UC-01, ADR-001–003 | Every successful charge in an unsuccessful cohort has one reversal. A run stays unsettled while a charge or reversal is unresolved. Before-cutoff settlement preserves surviving enrollments for a later cohort. Equality and later settlement keep the activity Cancelled. Rollback tests cover the initial reversal intent and the adjustment, run, and activity writes during settlement. | Initial compensation and the expiry behavior required for unfinished confirmation runs. General deadline and cancellation integration remain in Phase 8. |
+| FR-30, FR-45, NFR-07, NFR-13, ADR-001–003 | Startup and periodic recovery process committed work. PostgreSQL tests cover charge or suppression winning, late success, concurrent recovery, lock-free provider invocation, and replay after a committed provider effect. An older definitive failure cannot re-park a resumed reversal. Scheduler tests cover savepoint commit and rollback and continued execution after an unexpected failure. | Durable recovery for initial charges and reversals. End-to-end consistency for the later cancellation and late-join workflows requires further verification. |
+
+[PostgreSQL adjustment tests](../backend/tests/integration/test_payment_adjustments.py) · [Compensation and recovery tests](../backend/tests/integration/test_compensation_recovery.py) · [Recovery setup](DATA_ACCESS_SETUP.md#recover-initial-confirmation-and-settle-compensation)
+
+The final disposable backend run passed 713 tests, including 481 PostgreSQL cases, with warnings treated as errors and zero skips. The frozen mobile install, lockfile comparison, TypeScript, and online Expo compatibility check passed. The repository's mobile CI gate passed all 84 tests with zero skips and zero TODOs. [Verification commands](CI_CHECKS.md#reproduce-the-backend-job)

@@ -33,6 +33,13 @@ def read_held_enrollment_ids(session: Session, activity_id: UUID) -> Sequence[UU
     ).all()
 
 
+def count_held_places(session: Session, activity_id: UUID) -> int:
+    return session.execute(select(func.count()).select_from(Enrollment).where(
+        Enrollment.activity_id == activity_id,
+        Enrollment.participation_state == literal_column("'holding_place'"),
+    )).scalar_one()
+
+
 def add_confirmation_run(session: Session, run: ConfirmationRun) -> None:
     session.add(run)
 
