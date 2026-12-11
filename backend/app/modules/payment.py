@@ -5,7 +5,7 @@ from uuid import UUID, uuid4
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.data_access.accounts import find_current_account
-from app.data_access.payment_methods import insert_payment_method, list_payment_methods
+from app.data_access.payment_methods import insert_payment_method, list_payment_methods, lock_owned_method
 from app.integrations.payment_provider import IPaymentProvider, PaymentProviderUnavailable
 
 
@@ -33,6 +33,11 @@ def _authorize_player(session: Session, account_id: UUID, *, lock: bool = False)
         raise PaymentAccountNotFound
     if account.role != "player":
         raise PaymentRoleForbidden
+
+
+def authorize_enrollment_method(session: Session, player_id: UUID, method_id: UUID) -> bool:
+    """Check and preserve method ownership within Enrollment's transaction."""
+    return lock_owned_method(session, player_id, method_id)
 
 
 class Payment:

@@ -91,3 +91,16 @@ Evidence comes from `backend/tests/integration/test_discovery_api.py` and `backe
 Focused evidence is in [provider unit tests](../backend/tests/test_payment_provider.py) and [PostgreSQL API tests](../backend/tests/integration/test_payment_api.py). [Registration setup](DATA_ACCESS_SETUP.md#register-and-list-simulated-payment-methods) · [Adapter implementation](IMPLEMENTATION_PLAN.md#gof-pattern-opportunities-and-evidence)
 
 Local verification passed 490 backend tests, including 294 PostgreSQL cases, with warnings treated as errors and zero skips. The frozen mobile install, TypeScript, online Expo compatibility check and all 75 mobile tests passed with zero skips. [Verification commands](CI_CHECKS.md#reproduce-the-backend-job)
+
+### P6.02 enrollment guards
+
+| Trace | Automated evidence | Coverage |
+|---|---|---|
+| FR-18–21, FR-44, FR-51, UC-01 | PostgreSQL covers a committed Holding Place, the resulting count, current Player and method ownership guards, missing activity, duplicate, Full, Cancelled, and Payment Processing. Unit tests cover the exact cutoff and activity-gate precedence. A blocked PostgreSQL join crosses the cutoff before taking the activity lock. | Internal below-minimum admission and eligibility. Public enrollment and status are part of P7.05. |
+| FR-28 | Pending admission below the threshold preserves activity state and makes no provider call. Threshold-reaching and Confirmed requests leave database state intact. | Below-minimum behavior and the Phase 7 boundary. Collection workflows remain a later exercise. |
+| NFR-06, ADR-001–002 | Tests observe real PostgreSQL blocking for admissions around the minimum, duplicate joins, and concurrent role changes or account removal. | Concurrency for this slice. Final-place admission with collection and the twenty-request acceptance scenario belong to Phase 7. |
+| NFR-07–08 | Matching UUIDs replay current and terminal records, mismatches use one conflict, and simultaneous same- or cross-activity deliveries preserve a single UUID. A post-insert failure rolls back, and a PostgreSQL serialization failure permits a bounded retry. | Enrollment request identity and rejection invariance. Payment idempotency still requires the later provider and payment workflows. |
+
+Focused coverage is in [admission unit tests](../backend/tests/test_enrollment_admission.py) and [PostgreSQL admission tests](../backend/tests/integration/test_enrollment_admission.py). [Transaction setup](DATA_ACCESS_SETUP.md#admit-a-player-below-the-minimum)
+
+Local verification passed 531 backend tests, including 325 PostgreSQL cases, with warnings treated as errors and zero skips. The frozen mobile install, TypeScript, online Expo compatibility check and all 75 mobile tests passed with zero skips. [Verification commands](CI_CHECKS.md#reproduce-the-backend-job)
