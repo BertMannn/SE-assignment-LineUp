@@ -135,6 +135,13 @@ def lock_activity_for_enrollment(session: Session, activity_id: UUID) -> Activit
     return read_locked_activity(session, activity_id)
 
 
+def start_initial_confirmation(activity: Activity) -> None:
+    """Transition the locked activity within Enrollment's threshold transaction."""
+    if activity.confirmation_state != "pending":
+        raise ValueError("Initial confirmation requires a pending activity")
+    activity.confirmation_state = "payment_processing"
+
+
 def insert_pending_activity(
     session: Session, activity_id: UUID, court_id: UUID, schedule: ActivitySchedule,
 ) -> Activity:

@@ -1,10 +1,11 @@
+from collections.abc import Sequence
 from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy import func, literal_column, select
 from sqlalchemy.orm import Session
 
-from .models import Enrollment
+from .models import ConfirmationRun, Enrollment
 
 
 def find_enrollment(session: Session, enrollment_id: UUID) -> Enrollment | None:
@@ -19,6 +20,21 @@ def read_held_places(session: Session, activity_id: UUID, player_id: UUID) -> tu
     )
     total, owned = session.execute(statement).one()
     return total, owned > 0
+
+
+def read_held_enrollment_ids(session: Session, activity_id: UUID) -> Sequence[UUID]:
+    return session.scalars(
+        select(Enrollment.id)
+        .where(
+            Enrollment.activity_id == activity_id,
+            Enrollment.participation_state == literal_column("'holding_place'"),
+        )
+        .order_by(Enrollment.id)
+    ).all()
+
+
+def add_confirmation_run(session: Session, run: ConfirmationRun) -> None:
+    session.add(run)
 
 
 def insert_held_enrollment(

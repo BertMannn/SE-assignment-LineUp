@@ -103,7 +103,7 @@ def test_availability_revision_preserves_existing_rows_and_activity_constraints(
         extension = "SELECT oid FROM pg_extension WHERE extname = 'btree_gist'"
         extension_oid = connection.exec_driver_sql(extension).scalar_one()
 
-        command.upgrade(alembic_config, "head")
+        command.upgrade(alembic_config, "0003_availability_data")
         methods = [method_values(player) for player in players]
         connection.execute(METHODS.insert(), methods)
         first, second, third = (method["id"] for method in methods)
@@ -112,7 +112,7 @@ def test_availability_revision_preserves_existing_rows_and_activity_constraints(
         expected = set(inspect(connection).get_table_names())
         for operation, target, tables in (
             (command.downgrade, "0002_activity_schedule", expected - {"enrollments", "payment_methods"}),
-            (command.upgrade, "head", expected),
+            (command.upgrade, "0003_availability_data", expected),
         ):
             operation(alembic_config, target)
             assert set(inspect(connection).get_table_names()) == tables
