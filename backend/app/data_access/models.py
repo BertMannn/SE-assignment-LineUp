@@ -2,7 +2,7 @@ from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy import (
-    BigInteger, CheckConstraint, DateTime, ForeignKey, ForeignKeyConstraint, Index, Integer, Text,
+    BigInteger, CheckConstraint, DateTime, ForeignKey, ForeignKeyConstraint, Index, Integer, SmallInteger, Text,
     UniqueConstraint, func, text,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, ExcludeConstraint
@@ -191,3 +191,106 @@ class Enrollment(Base):
     participation_state: Mapped[str] = mapped_column(Text)
     accepted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class ConfirmationRun(Base):
+    __tablename__ = "confirmation_runs"
+    __table_args__ = (
+        CheckConstraint(
+            "state IN ('collecting', 'compensating', 'succeeded', 'unsuccessful')",
+            name="ck_confirmation_runs_state",
+        ),
+        CheckConstraint(
+            "(state IN ('compensating', 'unsuccessful') AND failure_reason IS NOT NULL "
+            "AND failure_reason IN ('payment_failure', 'deadline_expired')) OR "
+            "(state IN ('collecting', 'succeeded') AND failure_reason IS NULL)",
+            name="ck_confirmation_runs_failure_reason",
+        ),
+        CheckConstraint(
+            "(state IN ('succeeded', 'unsuccessful') AND settled_at IS NOT NULL AND settled_at >= started_at) OR "
+            "(state IN ('collecting', 'compensating') AND settled_at IS NULL)",
+            name="ck_confirmation_runs_settlement",
+        ),
+        Index(
+            "uq_confirmation_runs_unsettled_activity", "activity_id", unique=True,
+            postgresql_where=text("state IN ('collecting', 'compensating')"),
+        ),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    activity_id: Mapped[UUID] = mapped_column(
+        ForeignKey("activities.id", name="fk_confirmation_runs_activity", ondelete="RESTRICT")
+    )
+    state: Mapped[str] = mapped_column(Text)
+    failure_reason: Mapped[str | None] = mapped_column(Text)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    settled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class Payment(Base):
+    __tablename__ = "payments"
+    __table_args__ = (
+        CheckConstraint(
+            "state IN ('queued', 'collecting', 'stopping', 'stopped', 'succeeded', 'failed')",
+            name="ck_payments_state",
+        ),
+        CheckConstraint("sequence_no > 0", name="ck_payments_positive_sequence"),
+        CheckConstraint("amount_minor >= 0", name="ck_payments_nonnegative_amount"),
+        UniqueConstraint("confirmation_run_id", "enrollment_id", name="uq_payments_run_enrollment"),
+        UniqueConstraint("enrollment_id", "sequence_no", name="uq_payments_enrollment_sequence"),
+        Index(
+            "uq_payments_runless_enrollment", "enrollment_id", unique=True,
+            postgresql_where=text("confirmation_run_id IS NULL"),
+        ),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    enrollment_id: Mapped[UUID] = mapped_column(
+        ForeignKey("enrollments.id", name="fk_payments_enrollment", ondelete="RESTRICT")
+    )
+    confirmation_run_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("confirmation_runs.id", name="fk_payments_confirmation_run", ondelete="RESTRICT")
+    )
+    sequence_no: Mapped[int] = mapped_column(Integer)
+    amount_minor: Mapped[int] = mapped_column(BigInteger)
+    state: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class PaymentAttempt(Base):
+    __tablename__ = "payment_attempts"
+    __table_args__ = (
+        CheckConstraint(
+            "state IN ('ready', 'in_flight', 'succeeded', 'declined', 'suppressed')",
+            name="ck_payment_attempts_state",
+        ),
+        CheckConstraint("attempt_no IN (1, 2)", name="ck_payment_attempts_number"),
+        CheckConstraint(
+            "(state = 'ready' AND dispatch_started_at IS NULL AND resolved_at IS NULL) OR "
+            "(state = 'in_flight' AND dispatch_started_at IS NOT NULL AND resolved_at IS NULL) OR "
+            "(state IN ('succeeded', 'declined') AND dispatch_started_at IS NOT NULL AND resolved_at IS NOT NULL) OR "
+            "(state = 'suppressed' AND resolved_at IS NOT NULL)",
+            name="ck_payment_attempts_lifecycle_timestamps",
+        ),
+        CheckConstraint(
+            "(dispatch_started_at IS NULL OR dispatch_started_at >= created_at) AND "
+            "(resolved_at IS NULL OR resolved_at >= COALESCE(dispatch_started_at, created_at))",
+            name="ck_payment_attempts_timestamp_order",
+        ),
+        UniqueConstraint("payment_id", "attempt_no", name="uq_payment_attempts_payment_number"),
+        Index(
+            "uq_payment_attempts_successful_payment", "payment_id", unique=True,
+            postgresql_where=text("state = 'succeeded'"),
+        ),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    payment_id: Mapped[UUID] = mapped_column(
+        ForeignKey("payments.id", name="fk_payment_attempts_payment", ondelete="RESTRICT")
+    )
+    attempt_no: Mapped[int] = mapped_column(SmallInteger)
+    state: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    dispatch_started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    provider_reference: Mapped[str | None] = mapped_column(Text)

@@ -2,18 +2,20 @@ from dataclasses import dataclass
 from datetime import datetime
 from time import sleep
 from typing import Literal
-from uuid import RFC_4122, UUID
+from uuid import RFC_4122, UUID, uuid4
 
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.activity.service import derive_activity_availability, lock_activity_for_enrollment
+from app.activity.service import derive_activity_availability, lock_activity_for_enrollment, start_initial_confirmation
 from app.data_access.accounts import find_current_account
 from app.data_access.activities import database_clock
 from app.data_access.database import DatabaseConnectionError
-from app.data_access.enrollments import find_enrollment, insert_held_enrollment, read_held_places
-from app.data_access.models import Activity, Enrollment
-from app.modules.payment import authorize_enrollment_method
+from app.data_access.enrollments import (
+    add_confirmation_run, find_enrollment, insert_held_enrollment, read_held_enrollment_ids, read_held_places,
+)
+from app.data_access.models import Activity, ConfirmationRun, Enrollment
+from app.modules.payment import authorize_enrollment_method, prepare_confirmation_payments
 
 
 RejectionCode = Literal[
@@ -30,7 +32,7 @@ class EnrollmentRejected(Exception):
 
 
 class AdmissionRequiresPaymentWorkflow(Exception):
-    """Internal gate until threshold and Confirmed admission can commit their payment work."""
+    """Internal gate until Confirmed admission can commit its payment work."""
 
 
 @dataclass(frozen=True)
@@ -73,8 +75,24 @@ def _check_admission(
         raise EnrollmentRejected("ACTIVITY_FULL")
     if already_held:
         raise EnrollmentRejected("ALREADY_ENROLLED")
-    if activity.confirmation_state == "confirmed" or count + 1 >= activity.minimum_participants:
+    if activity.confirmation_state == "confirmed":
         raise AdmissionRequiresPaymentWorkflow
+
+
+def _prepare_initial_confirmation(session: Session, activity: Activity, checked_at: datetime) -> None:
+    # Resolve any enrollment UUID collision before writing the cohort's dependent records.
+    session.flush()
+    cohort_ids = read_held_enrollment_ids(session, activity.id)
+    if len(cohort_ids) != activity.minimum_participants:
+        raise RuntimeError("Initial confirmation requires exactly the minimum held places")
+
+    start_initial_confirmation(activity)
+    run = ConfirmationRun(id=uuid4(), activity_id=activity.id, state="collecting", started_at=checked_at)
+    add_confirmation_run(session, run)
+    session.flush()
+    prepare_confirmation_payments(
+        session, run_id=run.id, enrollment_ids=cohort_ids, amount_minor=activity.price_minor, created_at=checked_at,
+    )
 
 
 class EnrollmentAdmission:
@@ -148,6 +166,8 @@ class EnrollmentAdmission:
                 session, enrollment_id=enrollment_id, activity_id=activity_id, player_id=account_id,
                 payment_method_id=payment_method_id, accepted_at=checked_at,
             )
+            if count + 1 >= activity.minimum_participants:
+                _prepare_initial_confirmation(session, activity, checked_at)
             return JoinResult(EnrollmentRecord.from_enrollment(enrollment), created=True)
 
 
