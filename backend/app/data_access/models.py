@@ -294,3 +294,39 @@ class PaymentAttempt(Base):
     dispatch_started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     provider_reference: Mapped[str | None] = mapped_column(Text)
+
+
+class SimProviderOperation(Base):
+    __tablename__ = "sim_provider_operations"
+    __table_args__ = (
+        CheckConstraint(
+            "kind IN ('charge', 'refund', 'reversal')", name="ck_sim_provider_operations_kind",
+        ),
+        CheckConstraint("amount_minor >= 0", name="ck_sim_provider_operations_amount"),
+        CheckConstraint(
+            "(kind = 'charge' AND method_reference IS NOT NULL AND target_charge_key IS NULL) OR "
+            "(kind IN ('refund', 'reversal') AND method_reference IS NULL AND target_charge_key IS NOT NULL)",
+            name="ck_sim_provider_operations_payload",
+        ),
+        CheckConstraint(
+            "outcome = 'succeeded' OR (kind = 'charge' AND outcome IN ('declined', 'suppressed'))",
+            name="ck_sim_provider_operations_outcome",
+        ),
+        Index(
+            "uq_sim_provider_operations_successful_adjustment", "target_charge_key", unique=True,
+            postgresql_where=text("target_charge_key IS NOT NULL AND outcome = 'succeeded'"),
+        ),
+    )
+
+    operation_key: Mapped[str] = mapped_column(Text, primary_key=True)
+    kind: Mapped[str] = mapped_column(Text)
+    amount_minor: Mapped[int] = mapped_column(BigInteger)
+    method_reference: Mapped[str | None] = mapped_column(Text)
+    target_charge_key: Mapped[str | None] = mapped_column(
+        ForeignKey(
+            "sim_provider_operations.operation_key",
+            name="fk_sim_provider_operations_target", ondelete="RESTRICT",
+        )
+    )
+    outcome: Mapped[str] = mapped_column(Text)
+    decided_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

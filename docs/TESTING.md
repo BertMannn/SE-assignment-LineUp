@@ -130,3 +130,15 @@ A repeat npm audit on the locked checkpoint installation reported three existing
 [PostgreSQL admission tests](../backend/tests/integration/test_enrollment_admission.py) · [Migration and constraint tests](../backend/tests/integration/test_confirmation_cohort_schema.py) · [Transaction setup](DATA_ACCESS_SETUP.md#prepare-initial-confirmation-at-the-threshold)
 
 The disposable backend run passed 574 tests, including 369 PostgreSQL cases, with warnings treated as errors and zero skips. The frozen mobile install, lockfile comparison, TypeScript, and online Expo compatibility check passed. All 84 mobile tests passed with zero skips and zero TODOs. [Verification commands](CI_CHECKS.md#reproduce-the-backend-job)
+
+### P7.02 durable charge dispatch
+
+| Trace | Automated evidence | Coverage |
+|---|---|---|
+| FR-29–30, UC-01, ADR-001–002 | An independent session observes Collecting and In Flight and can acquire the Activity lock with `NOWAIT` before provider invocation. Tests cover stored integer amounts including zero, stale or invalid attempts, deadline equality, a lock wait that crosses the deadline, and rollback during preparation. | Durable authorization and provider invocation for the original attempt. Domain status and outcomes are applied in later tasks. |
+| NFR-07, ADR-002–003 | Ten identical deliveries share one committed decision. Independent PostgreSQL sessions observe blocking for duplicate requests, conflicting payloads, and both charge and suppression orderings. Fresh simulator instances replay persisted outcomes. Migration round trips preserve domain history and verify provider ledger constraints. | Provider-level charge idempotency and suppression. Adjustments and their execution remain later work. |
+| FR-37, NFR-13 | Tests inject pre-effect or pre-commit failures and a response loss after provider commit. An unknown outcome preserves the original In Flight identity, and replay can recover a definitive success or decline. Stopped resolution suppresses an authorized but delayed submission or returns its committed outcome. | Unknown outcomes remain distinct from definitive declines. Additional attempts, confirmation, compensation, and end-to-end payment consistency require later workflows. |
+
+[PostgreSQL dispatch tests](../backend/tests/integration/test_charge_dispatch.py) · [Ledger migration and concurrency tests](../backend/tests/integration/test_sim_provider_ledger.py) · [Dispatch setup](DATA_ACCESS_SETUP.md#dispatch-an-initial-charge)
+
+The disposable backend run passed 624 tests, including 410 PostgreSQL cases, with warnings treated as errors and zero skips. The frozen mobile install, lockfile comparison, TypeScript, and online Expo compatibility check passed. The repository's mobile CI gate passed all 84 tests with zero skips and zero TODOs. [Verification commands](CI_CHECKS.md#reproduce-the-backend-job)

@@ -190,7 +190,7 @@ async def test_persistence_failure_rolls_back_without_leaking_details(client, mi
 def install_role_changing_provider(migrated_database, actors, monkeypatch):
     player, _, _, venue = actors
 
-    class RoleChangingProvider:
+    class RoleChangingProvider(payment_provider.SimulatedPaymentProvider):
         def register_method(self) -> str:
             assert migrated_database.pool.checkedout() == 0
             with migrated_database.begin() as connection:

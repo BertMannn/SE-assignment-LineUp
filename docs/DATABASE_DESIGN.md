@@ -96,6 +96,8 @@ For activity changes, acquire `FOR NO KEY UPDATE` on Activity, then freshly read
 
 Generate namespaced provider keys from the immutable Attempt or Adjustment UUID. A legitimate additional attempt has its own key. Delivery retries preserve the key and canonical request. The simulated effect and its definitive outcome commit together in the provider ledger before a response. An In Flight attempt may have already charged when a cancellation or expiry stops it. Resolve-or-suppress arbitrates at the provider key: if suppression wins, a delayed submission cannot charge; if a charge wins, the backend recovers that outcome and creates the owed compensation. A lookup miss alone is not a suppression guarantee.
 
+P7.02 adds the ledger in `0005_sim_provider_ledger`. Payment derives `charge:<attempt UUID>` and the canonical payload from the prepared attempt, the stored payment amount, and the enrollment's method. Payment Integration records immutable decisions with an insert on the unique operation key. A competing insert waits for the winner, then reads that decision in a fresh Read Committed snapshot and verifies the payload. The adjustment columns and constraints reserve the approved shape for future operations. [Dispatch setup](DATA_ACCESS_SETUP.md#dispatch-an-initial-charge)
+
 | Condition | Recovery behavior |
 |---|---|
 | Definitive success or decline | Reuse the durable result. Only a definitive original charge decline can authorize attempt two. |

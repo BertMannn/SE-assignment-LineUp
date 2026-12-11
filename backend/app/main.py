@@ -38,7 +38,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             app.state.venue_access = VenueAccess(sessions)
             app.state.activity_discovery = ActivityDiscovery(sessions)
             app.state.activity_publication = ActivityPublication(sessions)
-            app.state.payment = Payment(sessions, SimulatedPaymentProvider())
+            app.state.payment = Payment(sessions, SimulatedPaymentProvider(sessions))
         yield
     finally:
         if engine is not None:

@@ -48,6 +48,7 @@ def attempt_values(payment_id, **changes):
 
 def test_cohort_revision_round_trip_preserves_existing_domain_data(postgres_engine, alembic_config):
     previous_revision = "0003_availability_data"
+    cohort_revision = "0004_confirmation_cohort"
     existing_tables = [model.__table__ for model in (Venue, Court, User, Activity, Enrollment)] + [METHODS]
     with postgres_engine.connect() as connection, connection.begin() as transaction:
         alembic_config.attributes["connection"] = connection
@@ -57,7 +58,7 @@ def test_cohort_revision_round_trip_preserves_existing_domain_data(postgres_engi
         existing_names = set(inspect(connection).get_table_names())
         new_names = {RUNS.name, PAYMENTS.name, ATTEMPTS.name}
 
-        command.upgrade(alembic_config, "head")
+        command.upgrade(alembic_config, cohort_revision)
         assert set(inspect(connection).get_table_names()) == existing_names | new_names
         run = run_values(enrollment["activity_id"])
         payment = payment_values(enrollment["id"], run["id"])
@@ -66,7 +67,7 @@ def test_cohort_revision_round_trip_preserves_existing_domain_data(postgres_engi
         connection.execute(ATTEMPTS.insert(), attempt_values(payment["id"]))
         for operation, target, expected in (
             (command.downgrade, previous_revision, existing_names),
-            (command.upgrade, "head", existing_names | new_names),
+            (command.upgrade, cohort_revision, existing_names | new_names),
         ):
             operation(alembic_config, target)
             assert set(inspect(connection).get_table_names()) == expected
