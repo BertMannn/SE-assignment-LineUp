@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type ComponentRef } from 'react';
 import { fetch } from 'expo/fetch';
 import * as SecureStore from 'expo-secure-store';
 import {
@@ -17,8 +17,10 @@ import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { AuthForm } from './AuthForm';
 import { createAuthApi } from './authApi';
 import { readApiConfig } from './config';
+import { createDiscoveryApi } from './discoveryApi';
 import { probeHealth, type HealthResult } from './health';
 import { ManagerVenue } from './ManagerVenue';
+import { PlayerDiscovery } from './PlayerDiscovery';
 import { createPublicationApi } from './publicationApi';
 import { navigationFor, SessionController } from './session';
 import { createSessionStorage } from './sessionStorage';
@@ -32,7 +34,9 @@ const storage = createSessionStorage(origin, {
   }),
   remove: SecureStore.deleteItemAsync,
 });
-const controller = new SessionController(createAuthApi(origin, fetch), storage, undefined, createPublicationApi(origin, fetch));
+const controller = new SessionController(
+  createAuthApi(origin, fetch), storage, undefined, createPublicationApi(origin, fetch), createDiscoveryApi(origin, fetch),
+);
 type Tab = 'home' | 'account' | 'health';
 
 function healthMessage(result: HealthResult): string {
@@ -52,26 +56,44 @@ function healthMessage(result: HealthResult): string {
 
 export default function App() {
   const state = useSyncExternalStore(controller.subscribe, controller.getSnapshot);
+  const discovery = useSyncExternalStore(controller.discovery.subscribe, controller.discovery.getSnapshot);
   const healthContent = useHealth();
   const role = navigationFor(state);
   const [tab, setTab] = useState<Tab>('home');
+  const [foreground, setForeground] = useState(AppState.currentState !== 'background');
+  const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const homeTitle = role === 'player' ? 'Discover' : role === 'venue_manager' ? 'Venue' : 'Sign in';
   const tabs: { id: Tab; label: string }[] = [{ id: 'home', label: homeTitle }];
   if (role) tabs.push({ id: 'account', label: 'Account' });
   tabs.push({ id: 'health', label: 'Backend health' });
   const selectedTab = tab === 'account' && !role ? 'home' : tab;
   const submitting = state.kind === 'authenticating';
+  const discoveryPage = discovery?.page.kind === 'detail' ? discovery.page.id : discovery?.page.kind;
 
   useEffect(() => {
     void controller.restore();
     const subscription = AppState.addEventListener('change', (next) => {
-      if (next === 'active') controller.foreground();
+      if (next === 'active') {
+        controller.foreground();
+        setForeground(true);
+      } else if (next === 'background') {
+        controller.discovery.setFocused(false);
+        setForeground(false);
+      }
     });
     return () => {
       subscription.remove();
       controller.stop();
     };
   }, [controller]);
+
+  useEffect(() => {
+    controller.discovery.setFocused(tab === 'home' && foreground);
+  }, [tab, foreground]);
+
+  useEffect(() => {
+    if (role === 'player' && selectedTab === 'home' && discoveryPage) scroll.current?.scrollTo({ y: 0, animated: false });
+  }, [role, selectedTab, discoveryPage]);
 
   const signOut = () => {
     setTab('home');
@@ -120,14 +142,7 @@ export default function App() {
           </View>
         );
         if (role === 'venue_manager') return null;
-        return (
-          <>
-            <Text accessibilityRole="header" style={styles.title}>{homeTitle}</Text>
-            <Text style={styles.body}>
-              Activity discovery is pending.
-            </Text>
-          </>
-        );
+        return discovery ? <PlayerDiscovery controller={controller.discovery} view={discovery} /> : null;
     }
   }
 
@@ -139,7 +154,7 @@ export default function App() {
           <Text style={styles.wordmark}>LineUp</Text>
         </View>
         <KeyboardAvoidingView style={styles.screen} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-          <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+          <ScrollView ref={scroll} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
             {content()}
             {state.kind === 'authenticated' && role === 'venue_manager' && (
               <View style={selectedTab !== 'home' && styles.hidden}>

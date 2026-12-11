@@ -1,33 +1,21 @@
-import { createApiTransport, hasKeys, isObject, isUuid, type ApiResult, type Request } from './authApi.ts';
+import { createApiTransport, hasKeys, isObject, type ApiResult, type Request } from './authApi.ts';
+import { isActivity, isCourt, isVenue, timestampFields, type Activity as PublicActivity,
+  type Court, type Venue } from './activityApi.ts';
 
-export const timestampFields = ['starts_at', 'ends_at', 'enrollment_deadline_at', 'cancellation_deadline_at'] as const;
+export { sportSlug, timestampFields, type Court } from './activityApi.ts';
 export const publicationFields = ['court_id', 'sport', ...timestampFields,
   'minimum_participants', 'maximum_participants', 'price_minor'] as const;
 export type PublicationField = typeof publicationFields[number];
 export type PublicationInput = Record<typeof timestampFields[number], string> & {
   court_id: string; sport: string; minimum_participants: number; maximum_participants: number; price_minor: number;
 };
-export type Court = { id: string; label: string; kind: 'court' | 'field' };
-type Venue = { id: string; name: string; location: string };
 export type Facilities = { venue: Venue; courts: Court[]; supported_sports: string[] };
-export type Activity = Omit<PublicationInput, 'court_id'> & {
-  id: string; court: Court; venue: Venue; participant_count: 0; remaining_capacity: number;
-  currency: 'DKK'; confirmation_status: 'pending'; enrollment_availability: 'available' | 'closed';
+export type Activity = PublicActivity & {
+  participant_count: 0; confirmation_status: 'pending'; enrollment_availability: 'available' | 'closed';
 };
 type PublicationFailure = 'invalid-session' | 'role-forbidden' | 'venue-unavailable' |
   'court-not-found' | 'court-conflict' | 'validation' | 'unavailable' | 'uncertain' | 'busy' | 'assignment-changed';
 export type PublicationResult<T> = ApiResult<T, PublicationFailure>;
-export const sportSlug = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
-
-function isVenue(value: unknown): value is Venue {
-  return isObject(value) && hasKeys(value, 'id', 'name', 'location') && isUuid(value.id) &&
-    typeof value.name === 'string' && typeof value.location === 'string';
-}
-
-function isCourt(value: unknown): value is Court {
-  return isObject(value) && hasKeys(value, 'id', 'label', 'kind') && isUuid(value.id) &&
-    typeof value.label === 'string' && (value.kind === 'court' || value.kind === 'field');
-}
 
 function isFacilities(value: unknown): value is Facilities {
   return isObject(value) && hasKeys(value, 'venue', 'courts', 'supported_sports') && isVenue(value.venue) &&
@@ -36,28 +24,17 @@ function isFacilities(value: unknown): value is Facilities {
     Array.isArray(value.supported_sports) && value.supported_sports.every(sport => typeof sport === 'string');
 }
 
-function matchesUtc(value: unknown, sent: string): boolean {
-  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|\+00:00)$/.test(value)) {
-    return false;
-  }
-  const parsed = Date.parse(value);
+function matchesUtc(value: string, sent: string): boolean {
   const fraction = (timestamp: string) =>
     (timestamp.match(/\.(\d{1,6})(?:Z|[+-]\d{2}:\d{2})$/)?.[1] ?? '').padEnd(6, '0');
-  return Number.isFinite(parsed) && parsed === Date.parse(sent) &&
-    new Date(parsed).toISOString().slice(0, 19) === value.slice(0, 19) &&
-    fraction(value) === fraction(sent);
+  return Date.parse(value) === Date.parse(sent) && fraction(value) === fraction(sent);
 }
 
 function matchesActivity(value: unknown, input: PublicationInput, venueId: string): value is Activity {
-  return isObject(value) && hasKeys(value, 'id', 'sport', 'venue', 'court', ...timestampFields,
-    'minimum_participants', 'maximum_participants', 'price_minor', 'participant_count',
-    'remaining_capacity', 'currency', 'confirmation_status', 'enrollment_availability') &&
-    isUuid(value.id) && isVenue(value.venue) && value.venue.id === venueId &&
-    isCourt(value.court) && value.court.id === input.court_id && value.sport === input.sport &&
+  return isActivity(value) && value.venue.id === venueId && value.court.id === input.court_id && value.sport === input.sport &&
     timestampFields.every(field => matchesUtc(value[field], input[field])) &&
     value.minimum_participants === input.minimum_participants && value.maximum_participants === input.maximum_participants &&
-    value.price_minor === input.price_minor && value.currency === 'DKK' && value.participant_count === 0 &&
-    value.remaining_capacity === input.maximum_participants && value.confirmation_status === 'pending' &&
+    value.price_minor === input.price_minor && value.participant_count === 0 && value.confirmation_status === 'pending' &&
     (value.enrollment_availability === 'available' || value.enrollment_availability === 'closed');
 }
 

@@ -68,3 +68,13 @@ The focused tests are `backend/tests/integration/test_availability_data.py`, the
 | ADR-001–002 | Tests exercise the current Player role, availability precedence at the cutoff, constant query count, a coherent PostgreSQL snapshot during concurrent changes, and read-only behavior. |
 
 Evidence comes from `backend/tests/integration/test_discovery_api.py` and `backend/tests/test_discovery.py`. P5.03 owns mobile discovery acceptance, and the later enrollment tasks own player eligibility and writes. [Discovery setup](DATA_ACCESS_SETUP.md#discover-activities) · [Implementation plan](IMPLEMENTATION_PLAN.md#phase-5--activity-discovery)
+
+### P5.03 mobile discovery
+
+| Trace | Automated evidence |
+|---|---|
+| FR-13–14, UC-04 | Tests exercise authenticated list and detail requests, sport filters, result ordering, empty lists, refresh, validation errors and safe failure messages. |
+| FR-17, NFR-10, UC-04 | Presentation tests cover Copenhagen dates and repeated hours across host time zones, exact minor-unit prices, counts, capacity, and separate confirmation and enrollment availability labels. |
+| FR-18, ADR-001 | State tests cover stale results, the disabled join affordance, request cancellation, foreground revalidation, sign-out, and account and role changes. The manager publication regressions remain in the mobile suite. |
+
+`mobile/tests/discovery.test.mjs` exercises the transport with a mocked fetch, presentation functions and state transitions. Native Metro exports verify bundling. The operator verified trusted HTTPS, discovery, filtering, details, and session isolation on an iPhone. After the controlled deadline update, the on-device check refreshed an already-open detail screen. Direct navigation from a stale card remains automated coverage. Enrollment acceptance remains part of later tasks. [P5.03 iPhone observations](EXPO_HTTPS_VERIFICATION.md#p503-operator-observations-on-11-december-2026)

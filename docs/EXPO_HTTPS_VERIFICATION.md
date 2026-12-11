@@ -222,3 +222,103 @@ Final verification passed 397 backend tests, including 218 PostgreSQL cases, wit
 ### P4.03 host cleanup
 
 After the final read-only database check, the host stopped the dedicated Metro process and removed the `lineup-p403-device` containers, networks, database and CA volumes, local API image, and temporary configuration and CA exports. Ports 8083 and 8445 were confirmed closed. The original development containers, volumes, networks, configuration and CA were verified unchanged. Removal of the temporary CA profile from the iPhone has not been confirmed.
+## P5.03 iPhone discovery checkpoint
+
+This checkpoint used `feat/p5-03-mobile-discovery` based on `95127eef5cbd30e6d1d5a311beaffa63d0a39826`. The disposable Compose project `lineup-p503-device` served `https://192.168.0.205:8446` with its own PostgreSQL and Caddy CA volumes. Its schema reached `0003_availability_data`. The host verified the HTTPS certificate and exact `GET /health` response, and observed certificate rejection without trust in the isolated root. Before provisioning, PostgreSQL contained zero users, activities, enrollments, and payment methods. The host verified the iOS Expo manifest and live discovery bundle for the separate Metro process at `exp://192.168.0.205:8084`.
+
+### P5.03 operator setup
+
+1. Connect the iPhone to the host's Wi-Fi. From the repository root, hash the isolated public certificate.
+
+   ```powershell
+   Get-FileHash -Algorithm SHA256 -LiteralPath .toolchain/p503-device/root.cer
+   ```
+
+   The expected DER SHA-256 is `B80C7AB08B7187D9F7880719E9B2C593ABAAA31BF992BC7D96A2312AC49B09B0`. Transfer only `root.cer` privately. Compare the SHA-256 of the received file using a trusted SHA-256 utility or by returning that file privately to the host and hashing it there. Install the matching certificate profile and enable full trust under **Settings → General → About → Certificate Trust Settings**. [Certificate comparison and trust procedure](#controlled-iphone-check)
+
+2. Open `exp://192.168.0.205:8084` in Expo Go and allow Local Network access. Open **Backend health** and select **Check backend**. Expect **Backend is responding.** Discovery and authentication use the checkpoint's HTTPS API origin.
+3. Register a disposable Player such as `p503.player@example.test` in the app, then sign in and check the empty Discover list. Keep the password local. After checking the empty list, sign out and provision the managers from the repository root. Choose the two disposable passwords at the hidden prompts.
+
+   ```powershell
+   $p503 = @('compose','-p','lineup-p503-device','--env-file','.toolchain/p503-device/device.env','-f','compose.yaml','-f','.toolchain/p503-device/ports.compose.yaml')
+   docker @p503 exec api python -m app.provision_demo
+   $p503Date = [TimeZoneInfo]::ConvertTimeBySystemTimeZoneId([DateTimeOffset]::Now, 'Romance Standard Time').Date.AddDays(2).ToString('yyyy-MM-dd')
+   $p503Date
+   ```
+
+   Use the printed future Copenhagen date for all four timestamps in each activity. The manager sign-in accounts are `manager.harbor@example.test` and `manager.meadow@example.test`.
+
+### P5.03 device checklist
+
+| Step | Action and expected observation |
+|---|---|
+| 1 | Verify trusted HTTPS in **Backend health**, then register and sign in as the disposable Player. **Discover** should show **No activities are currently available**. |
+| 2 | Sign out and sign in as Harbor manager. Publish `badminton` on Hall A, 18:00–19:00, minimum 4, maximum 8, price 50.50 DKK, enrollment deadline 16:00, cancellation deadline 15:00. Record the Activity ID from the receipt. Then publish `football` on the same court from 19:00–20:00 using the same deadlines and capacity and a price of 0 DKK. |
+| 3 | Sign in as the Player. **All sports** shows both activities in start order. Apply `badminton`, then `football`, and verify matching cards. Apply `table-tennis` and verify the unmatched message. Apply `Badminton` and verify English validation. Clear with **All sports**. |
+| 4 | Open a card and compare sport, venue, location, court, start and end, both deadlines, limits, count, remaining capacity, price, Pending confirmation, and Available enrollment against the receipt and database query. The two activities show 0 of 8 places held. The time display includes the Copenhagen UTC offset. **Join activity** is disabled. |
+| 5 | Apply `badminton` and leave its card visible. Run the controlled deadline update below. Tap the card before refreshing the list. Its detail remains inspectable with **Pending** confirmation, **Closed** enrollment, and a disabled **Join activity** action. **Back to Discover** refreshes badminton and shows the unmatched message. **All sports** still shows football. |
+| 6 | Open football. Background and foreground the app, then verify the same details refresh after the session check. Switch tabs and return to **Discover**, and use **Refresh details** and **Refresh activities**. **Back to Discover** keeps the selected sport filter. Sign out from **Account**, then sign in again and verify a fresh Discover list. |
+| 7 | Sign out and return as a manager. Verify **Venue**, select an authorized court, and publish an adjacent activity starting at 20:00 with the same future date and valid deadlines. Recheck the disposable database. Enrollment and payment method counts should remain zero. |
+
+Use the following read-only query before and after the stale-result exercise. Activity timestamps are recorded in UTC by the database session. Compare them with the app's Copenhagen time and explicit offset.
+
+```powershell
+docker @p503 exec -T db psql -U lineup_p503 -d lineup_p503 -v ON_ERROR_STOP=1 -c 'SELECT a.id, v.name AS venue, v.location, c.label AS court, a.sport, a.starts_at, a.ends_at, a.enrollment_deadline_at, a.cancellation_deadline_at, a.minimum_participants, a.maximum_participants, a.price_minor, a.confirmation_state FROM activities a JOIN courts c ON c.id = a.court_id JOIN venues v ON v.id = c.venue_id ORDER BY a.starts_at, a.id;'
+docker @p503 exec -T db psql -U lineup_p503 -d lineup_p503 -v ON_ERROR_STOP=1 -c 'SELECT (SELECT count(*) FROM enrollments) AS enrollments, (SELECT count(*) FROM payment_methods) AS payment_methods;'
+```
+
+Use this controlled update only after the badminton card is visible. Enter the exact badminton UUID from the publication receipt. The database guard and row filter restrict the adjustment to one future Pending badminton activity at this checkpoint. Check that the update returns exactly that one row before tapping the cached card.
+
+```powershell
+$p503Activity = [guid]::ParseExact((Read-Host 'Badminton Activity ID'), 'D').ToString()
+@'
+BEGIN;
+DO $guard$
+BEGIN
+    IF current_database() <> 'lineup_p503' THEN
+        RAISE EXCEPTION 'Use the P5.03 disposable database';
+    END IF;
+END
+$guard$;
+UPDATE activities
+SET enrollment_deadline_at = statement_timestamp()
+WHERE id = :'activity_id'::uuid AND sport = 'badminton' AND confirmation_state = 'pending'
+  AND starts_at > statement_timestamp() AND enrollment_deadline_at > statement_timestamp()
+RETURNING id, confirmation_state, enrollment_deadline_at;
+COMMIT;
+'@ | docker @p503 exec -T db psql -U lineup_p503 -d lineup_p503 -v ON_ERROR_STOP=1 -v "activity_id=$p503Activity" -f -
+```
+
+Record the device model, iOS and Expo Go versions, local test time, certificate fingerprint comparison, observed screen messages, and the activity IDs and counts. Keep passwords and tokens out of screenshots and notes. Physical Android execution and enrollment or payment acceptance are outside this checkpoint.
+
+During the checkpoint, `docker @p503 up --wait` could restore the isolated project, and the following command could restart Metro from its disposable copy. The process ID was recorded in `.toolchain/p503-device/metro.pid`.
+
+```powershell
+$p503Node = (Resolve-Path .toolchain/node-22.23.5/node.exe).Path
+$p503Mobile = Join-Path ([System.IO.Path]::GetTempPath()) 'lineup-p503-device-mobile'
+$env:EXPO_PUBLIC_API_BASE_URL = 'https://192.168.0.205:8446'
+$env:REACT_NATIVE_PACKAGER_HOSTNAME = '192.168.0.205'
+$env:EXPO_HOME = Join-Path $p503Mobile '.expo-home'
+$env:EXPO_NO_DOTENV = '1'
+$env:EXPO_NO_TELEMETRY = '1'
+Push-Location -LiteralPath $p503Mobile
+try { & $p503Node node_modules/expo/bin/cli start --go --lan --port 8084 --max-workers 2 }
+finally { Pop-Location }
+```
+
+### P5.03 operator observations on 11 December 2026
+
+The operator confirmed the documented DER SHA-256 before installing the public certificate, opened the project in Expo Go, and saw **Backend is responding.** The disposable Player registered, signed in, and saw **No activities are currently available** before publication. Harbor and Meadow managers then published the following activities for 15 December 2026. All displayed times used Copenhagen time (UTC+01:00).
+
+| Activity and ID | Venue and court | Schedule | Original enrollment and cancellation deadlines | Minimum / maximum | Price |
+|---|---|---|---|---|---|
+| Badminton `c8d29da6-2ac4-4d33-b6f2-e921585796da` | Harbor Sports Hall, Hall A | 18:00–19:00 | 16:00 / 15:00 | 4 / 8 | 50.00 DKK |
+| Football `e5b0c944-00ff-4cc7-bce2-7676d483f661` | Meadow Sports Ground, Pitch 1 | 20:00–21:30 | 18:00 / 17:00 | 10 / 14 | 75.50 DKK |
+
+The operator confirmed badminton publication. Its receipt was unavailable for review, and its persisted schedule and discovery details provided the evidence. Discover showed badminton followed by football. Each sport filter returned its matching activity, `tennis` displayed **No available activities match this sport**, and **All sports** restored both. Details matched the persisted schedules, prices and participant limits. Both showed zero held places and a disabled **Join activity**. Refresh produced no duplicates. Foreground revalidation preserved the selected screen. After sign-out, the manager could access **Venue** and **Publish activity** with the Player discovery state cleared.
+
+The operator deliberately expired badminton's enrollment deadline in the disposable database. An already-open detail screen subsequently showed **Pending** confirmation, **Closed** enrollment, and **The enrollment deadline has passed.** The count, capacity, price and disabled Join control were preserved. Returning to Discover showed football alone. Direct navigation from a stale list card was covered by automated state tests. The physical observation covered the refresh of an already-open detail screen.
+
+The final read-only database check found both activities Pending. The badminton enrollment deadline was `2026-12-11 11:19:28.670558+00` after the intentional update, and the football deadline was `2026-12-15 17:00:00+00`. The database contained one Player, two Venue Managers, zero enrollments, and zero payment methods. Periodic cancellation, enrollment and payment acceptance, and physical Android testing remain outside this evidence. Removal of the temporary certificate profile from the phone is unconfirmed.
+
+After the database check, the checkpoint Metro process, Compose project, isolated volumes, and temporary files were removed. The original development container IDs and states, volume names, and environment file hashes matched before and after cleanup.

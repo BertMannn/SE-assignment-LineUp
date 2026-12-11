@@ -32,6 +32,8 @@ The maintenance verification passed `npm ci --engine-strict`, TypeScript, the on
 
 Final local P5.02 verification passed 467 backend tests, including 273 PostgreSQL cases, with warnings treated as errors and zero skips. The 28 added PostgreSQL cases and two unit tests cover the discovery contract and read consistency, including rejection of repeated sport filters. Fresh pinned backend installs passed `pip check`, and the disposable runtime excluded test dependencies and returned HTTP 200 with `{"status":"ok"}` from `GET /health`. The frozen mobile install, TypeScript, the exact online Expo compatibility check, and all 61 mobile tests passed with zero skips. [P5.02 evidence](TESTING.md#p502-discovery-contract)
 
+Local P5.03 verification passed 467 backend tests, including 273 PostgreSQL cases, with warnings treated as errors and zero skips. The frozen mobile install, TypeScript, and exact online Expo compatibility check passed. All 75 mobile tests passed with zero skips, including 14 discovery cases. Both iOS and Android Metro exports produced Hermes bundles. The operator recorded physical iPhone discovery and refreshed availability evidence on 11 December 2026. [P5.03 test evidence](TESTING.md#p503-mobile-discovery) · [iPhone observations](EXPO_HTTPS_VERIFICATION.md#p503-operator-observations-on-11-december-2026)
+
 ## Reproduce the mobile job
 
 With the project's pinned Node.js and npm versions active, run these checks from the repository root in PowerShell.
