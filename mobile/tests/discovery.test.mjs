@@ -141,7 +141,7 @@ test('cards and details display independent status, exact DKK and participant co
     start: '2099-01-15 18:00 (UTC+01:00)', price: '50.50 DKK', participants: '2 / 8', confirmation: 'Pending',
   });
   const confirmed = discoveryDetails(activity({ confirmation_status: 'confirmed', price_minor: 0 }));
-  assert.equal(confirmed.joinDisabled, true);
+  assert.equal(confirmed.joinDisabled, false);
   const rows = Object.fromEntries(confirmed.rows);
   assert.equal(rows['Price per player'], '0.00 DKK');
   assert.equal(rows['Confirmation status'], 'Confirmed');

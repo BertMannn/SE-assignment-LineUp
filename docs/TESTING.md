@@ -180,3 +180,16 @@ The final disposable backend run passed 713 tests, including 481 PostgreSQL case
 [Public PostgreSQL tests](../backend/tests/integration/test_enrollment_api.py) · [Status unit tests](../backend/tests/test_enrollment_status.py) · [Endpoint and transaction setup](DATA_ACCESS_SETUP.md#join-an-activity-and-read-enrollment-status)
 
 The final disposable backend CI run passed 775 tests, including 527 PostgreSQL cases, with warnings treated as errors and zero skips. The implementation's frozen mobile install preserved the lockfile. TypeScript, online Expo compatibility, and the mobile CI gate passed, with all 84 mobile tests passing and zero skips or TODOs. [Verification commands](CI_CHECKS.md#reproduce-the-backend-job)
+
+### P7.06 mobile join and My Games
+
+| Trace | Automated evidence | Coverage |
+|---|---|---|
+| FR-18, FR-28–31, FR-41, NFR-07–08, NFR-10, UC-01, ADR-001 | The enrollment client tests exercise the authenticated request paths and response shapes. The controller tests verify eligibility, saving a UUID before the first PUT, duplicate taps, reuse across missing detail responses, stale Activity rejections, and recovery after reopening the app. | Mobile Join and owner-scoped response-loss recovery. Pending activities explain the threshold and Confirmed activities explain immediate collection. |
+| FR-23, FR-30, FR-32, NFR-10, UC-07 | Tests cover loading, empty, retry and populated views, terminal records, independent status presentation, retirement of obsolete responses, foreground refresh, bounded backoff and manual refresh for Needs Attention. | My Games and enrollment detail. Player cancellation and refunds remain Phase 8 workflows. |
+
+[Mobile enrollment tests](../mobile/tests/enrollments.test.mjs) · [Physical iPhone results](P706_DEVICE_CHECK.md#physical-iphone-results) · [Read-only PostgreSQL evidence](P706_DEVICE_CHECK.md#read-only-database-evidence-before-cleanup)
+
+The final review passed TypeScript and all 97 tests through the unchanged mobile CI gate, with zero skips or TODOs. The additional test covers singular and plural collection notices and the immediate-collection notice for Confirmed activities. The frozen Node 22.23.5 and npm 11.17.0 installation, lockfile comparison, exact online Expo check, and both Metro exports passed during implementation. Those results carry forward for the wording-only correction.
+
+On 12 December 2026, the operator reported nine passing iPhone checkpoints for UC-01 and UC-07. The final review independently confirmed one Table Tennis enrollment and one simulated ledger charge in the isolated database. Intermediate Processing and matching PUT redelivery remain automated evidence. Physical Android testing and the exact device and software versions remain unconfirmed. The backend baseline remains 775 tests, including 527 PostgreSQL cases. Automatic approval review blocked the prior fresh-run attempt before tests started. Fresh hosted backend CI is required before merge.

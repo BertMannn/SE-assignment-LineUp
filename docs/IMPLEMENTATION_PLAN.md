@@ -97,6 +97,8 @@ P7.04 persists adjustments, reverses successful initial-cohort charges, settles 
 
 P7.05 exposes the join and player-owned enrollment status endpoints. Confirmed late joins collect under a standalone workflow after commit, and the final-place scenario uses twenty public requests against PostgreSQL. [P7.05 evidence](TESTING.md#p705-join-and-status-api) · [Endpoint and transaction setup](DATA_ACCESS_SETUP.md#join-an-activity-and-read-enrollment-status)
 
+P7.06 connects Discover and My Games to those endpoints. The mobile app persists an unresolved Join identity before submission, restores it after a verified Player session, and refreshes visible status while collection remains active. The iPhone run verified threshold and late joins, response-loss recovery across restart, account isolation, and refreshed status. The Table Tennis database check recorded one enrollment and one simulated charge. [P7.06 evidence](TESTING.md#p706-mobile-join-and-my-games) · [Physical iPhone results](P706_DEVICE_CHECK.md#physical-iphone-results)
+
 ## Phase 8 — Cancellation, refunds and deadlines
 
 | Task · effort · branch | Depends on | Objective, deliverables and traceability | Acceptance and required tests |

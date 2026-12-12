@@ -6,6 +6,8 @@ import type { Activity, Facilities, PublicationApi, PublicationInput, Publicatio
 import { emptyPublicationEditor, failedPublicationEditor, type PublicationEditor } from './publicationForm.ts';
 import { PaymentMethodsController } from './paymentMethods.ts';
 import type { MethodResult, PaymentMethodsApi } from './paymentMethodsApi.ts';
+import type { EnrollmentController } from './enrollments.ts';
+import type { EnrollmentApi, EnrollmentResult } from './enrollmentApi.ts';
 
 type Action = 'login' | 'register';
 export type SessionState =
@@ -75,15 +77,19 @@ export class SessionController {
   readonly paymentMethods = new PaymentMethodsController();
   private methodsAuthorityRechecked?: string;
   private readonly methodsApi?: PaymentMethodsApi;
+  private readonly enrollment?: { controller: EnrollmentController; api: EnrollmentApi };
+  private enrollmentAuthorityRechecked?: string;
 
   constructor(api: AuthApi, storage: SessionStorage, clock: Clock = wallClock, publicationApi?: PublicationApi,
-              discoveryApi?: DiscoveryApi, methodsApi?: PaymentMethodsApi) {
+              discoveryApi?: DiscoveryApi, methodsApi?: PaymentMethodsApi,
+              enrollment?: { controller: EnrollmentController; api: EnrollmentApi }) {
     this.api = api;
     this.storage = storage;
     this.clock = clock;
     this.publicationApi = publicationApi;
     this.discoveryApi = discoveryApi;
     this.methodsApi = methodsApi;
+    this.enrollment = enrollment;
   }
 
   getSnapshot = (): SessionState => this.state;
@@ -97,7 +103,46 @@ export class SessionController {
     this.state = state;
     this.updateDiscoveryAccess(state);
     this.updateMethodsAccess(state);
+    this.updateEnrollmentAccess(state);
     this.notify();
+  }
+
+  private updateEnrollmentAccess(state: SessionState) {
+    const feature = this.enrollment;
+    if (!feature) return;
+    const stored = this.activeSession;
+    if (state.kind !== 'authenticated' || state.account.role !== 'player' || !stored) {
+      const retain = state.kind === 'restoring' || state.kind === 'restore-error';
+      if (!retain) this.enrollmentAuthorityRechecked = undefined;
+      feature.controller.setAccess(undefined, retain);
+      return;
+    }
+    if (this.enrollmentAuthorityRechecked !== state.account.id) this.enrollmentAuthorityRechecked = undefined;
+    const { api } = feature;
+    const request = async <T>(signal: AbortSignal, send: () => Promise<EnrollmentResult<T>>): Promise<EnrollmentResult<T>> => {
+      if (this.state !== state || signal.aborted) return { ok: false, reason: 'cancelled' };
+      const result = await send();
+      if (this.state !== state || signal.aborted) return { ok: false, reason: 'cancelled' };
+      if (result.ok) {
+        this.enrollmentAuthorityRechecked = undefined;
+      } else if (result.reason === 'invalid-session') {
+        const operation = this.begin({ kind: 'signing-out' });
+        await this.remove(operation, authMessages['invalid-session']);
+      } else if (result.reason === 'ROLE_FORBIDDEN') {
+        feature.controller.setAccess(undefined);
+        if (this.enrollmentAuthorityRechecked !== state.account.id) {
+          this.enrollmentAuthorityRechecked = state.account.id;
+          void this.restore();
+        }
+      }
+      return result;
+    };
+    feature.controller.setAccess({
+      owner: state.account.id,
+      list: signal => request(signal, () => api.list(stored.token, signal)),
+      detail: (id, signal) => request(signal, () => api.detail(stored.token, id, signal)),
+      join: (intent, signal) => request(signal, () => api.join(stored.token, intent, signal)),
+    });
   }
 
   private updateMethodsAccess(state: SessionState) {
@@ -477,6 +522,7 @@ export class SessionController {
     this.discovery.setAccess(undefined);
     this.methodsAuthorityRechecked = undefined;
     this.paymentMethods.setAccess(undefined);
+    this.enrollment?.controller.setAccess(undefined);
     if (this.state.kind !== 'logout-error') this.update({ kind: 'restoring' });
     if (writing) {
       // Native writes cannot be aborted, so queue removal before a later restore.

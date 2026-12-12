@@ -7,7 +7,7 @@ const confirmations: Record<ConfirmationStatus, string> = {
 };
 
 const enrollment: Record<EnrollmentAvailability, { label: string; message: string }> = {
-  available: { label: 'Available', message: 'Joining an activity is not yet available in LineUp.' },
+  available: { label: 'Available', message: '' },
   full: { label: 'Full', message: 'All places are currently held.' },
   payment_processing: { label: 'Payment processing', message: 'Enrollment is paused during initial payment processing.' },
   closed: { label: 'Closed', message: 'The enrollment deadline has passed.' },
@@ -66,5 +66,5 @@ export function discoveryDetails(activity: Activity) {
     ['Remaining capacity', String(activity.remaining_capacity)], ['Price per player', card.price],
     ['Confirmation status', card.confirmation], ['Enrollment availability', availability.label],
   ] as const;
-  return { title: card.sport, rows, notice: availability.message, joinDisabled: true };
+  return { title: card.sport, rows, notice: availability.message, joinDisabled: activity.enrollment_availability !== 'available' };
 }

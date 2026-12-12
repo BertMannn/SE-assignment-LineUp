@@ -1,8 +1,11 @@
+import type { ReactNode } from 'react';
 import { ActivityIndicator, Keyboard, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import type { DiscoveryController, DiscoveryError, DiscoveryView } from './discovery';
 import { discoveryCard, discoveryDetails, discoveryEmptyMessage, discoveryMessages } from './discoveryPresentation';
 
-export function PlayerDiscovery({ controller, view }: { controller: DiscoveryController; view: DiscoveryView }) {
+export function PlayerDiscovery({ controller, view, join }: {
+  controller: DiscoveryController; view: DiscoveryView; join?: ReactNode;
+}) {
   const { page } = view;
   if (page.kind === 'detail') {
     const details = page.result.kind === 'ready' ? discoveryDetails(page.result.data) : undefined;
@@ -19,8 +22,8 @@ export function PlayerDiscovery({ controller, view }: { controller: DiscoveryCon
           <Text style={styles.label}>{label}</Text>
           <Text style={styles.body}>{value}</Text>
         </View>)}
-        <Text style={styles.body} accessibilityLiveRegion="polite">{details.notice}</Text>
-        <Action title="Join activity" disabled={details.joinDisabled} />
+        {details.notice && <Text style={styles.body} accessibilityLiveRegion="polite">{details.notice}</Text>}
+        {join}
       </View>}
     </View>;
   }

@@ -21,7 +21,7 @@ export type AuthFailure =
 export type AuthResult<T> = { ok: true; data: T } | { ok: false; reason: AuthFailure };
 
 type RequestOptions = {
-  method: 'GET' | 'POST';
+  method: 'GET' | 'POST' | 'PUT';
   headers: Record<string, string>;
   body?: string;
   signal: AbortSignal;
@@ -32,6 +32,7 @@ export type Request = (url: string, options: RequestOptions) => Promise<{
   status: number;
   redirected?: boolean;
   url?: string;
+  headers?: Pick<Headers, 'get'>;
   json(): Promise<unknown>;
 }>;
 
@@ -105,9 +106,10 @@ export function createApiTransport(origin: string | undefined, fetch: Request, t
   const config = validateApiOrigin(origin);
 
   return async function send<T, E extends string>(
-    path: string, status: number, accepts: (data: unknown) => data is T,
+    path: string, status: number | readonly number[],
+    accepts: (data: unknown, response: Awaited<ReturnType<Request>>) => data is T,
     classify: (status: number, data: unknown) => { reason: E; fields?: string[] },
-    { token, body, signal }: { token?: string; body?: object; signal?: AbortSignal },
+    { token, body, signal, method }: { token?: string; body?: object; signal?: AbortSignal; method?: 'PUT' },
   ): Promise<ApiResult<T, E>> {
     if (config.kind !== 'ready') return { ok: false, reason: 'configuration' };
     if (signal?.aborted) return { ok: false, reason: 'cancelled' };
@@ -123,7 +125,7 @@ export function createApiTransport(origin: string | undefined, fetch: Request, t
       options.headers.Authorization = 'Bearer ' + token;
     }
     if (body !== undefined) {
-      options.method = 'POST';
+      options.method = method ?? 'POST';
       options.headers['Content-Type'] = 'application/json';
       options.body = JSON.stringify(body);
     }
@@ -150,7 +152,7 @@ export function createApiTransport(origin: string | undefined, fetch: Request, t
           controller.abort();
           return { ok: false, reason: 'unexpected' };
         }
-        if (response.status !== status) {
+        if (typeof status === 'number' ? response.status !== status : !status.includes(response.status)) {
           if (response.status === 401) {
             const failure = classify(response.status, undefined);
             if (failure.reason === 'invalid-session') return { ok: false, ...failure };
@@ -159,7 +161,7 @@ export function createApiTransport(origin: string | undefined, fetch: Request, t
           return { ok: false, ...classify(response.status, payload) };
         }
         const payload = await response.json();
-        if (isObject(payload) && hasKeys(payload, 'data') && accepts(payload.data)) {
+        if (isObject(payload) && hasKeys(payload, 'data') && accepts(payload.data, response)) {
           return { ok: true, data: payload.data };
         }
         return { ok: false, reason: 'unexpected' };

@@ -46,6 +46,8 @@ The demo iPhone's owner reported iOS 27.2 and Expo Go 58.0.5. The App Store vers
 
 P3.04 added Expo SDK 58's SecureStore package at 58.0.3. The P5.01 maintenance update pins it to 58.0.4. Expo Go includes the native module. The standalone config plugin keeps the Android backup exclusion and opts out of the Face ID permission prompt. The P3.04 iPhone run verified restoration after an Expo Go 58.0.5 restart. [Expo SDK 58 SecureStore](https://docs.expo.dev/versions/v58.0.0/sdk/securestore/) · [P3.04 physical-device evidence](EXPO_HTTPS_VERIFICATION.md#p304-device-evidence)
 
+P7.06 pins `expo-crypto` at 58.0.9 for native UUIDv4 generation through `randomUUID()`. Expo Go includes the module for SDK 58. [Expo SDK 58 Crypto](https://docs.expo.dev/versions/v58.0.0/sdk/crypto/#cryptorandomuuid)
+
 From the repository root in PowerShell, with Python 3.12, Node.js 22.23.5 and npm 11.17.0 available:
 
 ```powershell
