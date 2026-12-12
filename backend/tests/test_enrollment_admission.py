@@ -3,7 +3,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from app.data_access.models import Activity
-from app.enrollment.service import AdmissionRequiresPaymentWorkflow, EnrollmentRejected, _check_admission
+from app.enrollment.service import EnrollmentRejected, _check_admission
 
 
 CUTOFF = datetime(2030, 1, 1, tzinfo=UTC)
@@ -23,13 +23,12 @@ def test_admission_deadline_is_strict(offset, accepted):
             _check_admission(activity, **arguments)
 
 
-def test_confirmed_admission_is_gated():
+def test_confirmed_admission_passes_guards_with_a_free_place():
     activity = Activity(
         confirmation_state="confirmed", enrollment_deadline_at=CUTOFF,
         minimum_participants=2, maximum_participants=4,
     )
-    with pytest.raises(AdmissionRequiresPaymentWorkflow):
-        _check_admission(activity, count=0, already_held=False, checked_at=CUTOFF - timedelta(seconds=1))
+    _check_admission(activity, count=0, already_held=False, checked_at=CUTOFF - timedelta(seconds=1))
 
 
 def test_pending_threshold_passes_admission_guards_before_cutoff():

@@ -1,7 +1,8 @@
 from fastapi import APIRouter, Depends
 
 from .activity import activity_details, discover_activities, publish_activity
-from .authentication import login, me, register, require_player
+from .authentication import Success, login, me, register, require_player
+from .enrollment import EnrollmentResponse, enrollment_detail, enrollment_history, join_activity
 from .errors import ErrorResponse, VersionedRoute
 from .payment import list_payment_methods, register_payment_method
 from .venue import me_venue
@@ -52,3 +53,17 @@ router.post(
         409: {"model": ErrorResponse}, 422: {"model": ErrorResponse},
     },
 )(publish_activity)
+router.put(
+    "/activities/{activity_id}/enrollments/{enrollment_id}", status_code=201,
+    responses={
+        **protected_errors,
+        200: {"model": Success[EnrollmentResponse], "description": "Matching enrollment redelivery"},
+        201: {"headers": {"Location": {"schema": {"type": "string"}}}},
+        400: {"model": ErrorResponse}, 404: {"model": ErrorResponse},
+        409: {"model": ErrorResponse}, 422: {"model": ErrorResponse},
+    },
+)(join_activity)
+router.get("/me/enrollments", responses=protected_errors)(enrollment_history)
+router.get(
+    "/me/enrollments/{enrollment_id}", responses={**discovery_errors, 404: {"model": ErrorResponse}},
+)(enrollment_detail)

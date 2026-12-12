@@ -46,11 +46,12 @@ async def schedule_recovery(
             if not requests:
                 session.info.pop(RECOVERY_REQUESTED, None)
 
-    async def run_pass() -> None:
+    async def run_pass() -> bool:
         try:
-            await asyncio.to_thread(recovery.run_pass)
+            return await asyncio.to_thread(recovery.run_pass)
         except Exception as error:
             logger.error("Enrollment recovery pass failed (type=%s)", type(error).__name__)
+            return False
 
     async def periodic() -> None:
         while not stopping:
@@ -59,14 +60,16 @@ async def schedule_recovery(
             except TimeoutError:
                 pass
             wake.clear()
-            if not stopping:
-                await run_pass()
+            # One wake may represent several commits. Sweep the remaining charge pages before sleeping.
+            while not stopping and await run_pass():
+                pass
 
     event.listen(runtime_sessions, "after_commit", wake_after_commit)
     event.listen(runtime_sessions, "after_transaction_end", clear_ended_transaction)
     worker = None
     try:
-        await run_pass()
+        if await run_pass():
+            wake.set()
         worker = asyncio.create_task(periodic(), name="lineup-enrollment-recovery")
         yield
     finally:

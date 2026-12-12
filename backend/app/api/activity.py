@@ -97,7 +97,7 @@ class ActivityResponse(BaseModel):
         return value.astimezone(UTC)
 
 
-def _activity_response(activity: ActivityDetails) -> ActivityResponse:
+def activity_response(activity: ActivityDetails) -> ActivityResponse:
     return ActivityResponse(
         id=activity.id, venue=activity.venue, court=activity.court,
         participant_count=activity.availability.participant_count,
@@ -129,7 +129,7 @@ def discover_activities(
     if len(request.query_params.getlist("sport")) > 1:
         raise validation_error()
     return Success[list[ActivityResponse]](data=[
-        _activity_response(activity) for activity in service.list_available(filters.sport)
+        activity_response(activity) for activity in service.list_available(filters.sport)
     ])
 
 
@@ -137,7 +137,7 @@ def activity_details(
     activity_id: Annotated[UUID, BeforeValidator(canonical_uuid)],
     service: Annotated[ActivityDiscovery, Depends(_activity_discovery)],
 ) -> Success[ActivityResponse]:
-    return Success[ActivityResponse](data=_activity_response(service.get(activity_id)))
+    return Success[ActivityResponse](data=activity_response(service.get(activity_id)))
 
 
 def publish_activity(
@@ -148,4 +148,4 @@ def publish_activity(
     if service is None:
         raise unavailable()
     published = service.publish(account_id, body.court_id, body.schedule())
-    return Success[ActivityResponse](data=_activity_response(published))
+    return Success[ActivityResponse](data=activity_response(published))

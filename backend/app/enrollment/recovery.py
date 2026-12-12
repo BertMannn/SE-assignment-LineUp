@@ -34,32 +34,34 @@ class EnrollmentRecovery:
         self._cursors: dict[ReadBatch, UUID | None] = {}
         self._pass_lock = Lock()
 
-    def run_pass(self) -> None:
-        """Recover one bounded batch from each queue through Enrollment's domain operations."""
+    def run_pass(self) -> bool:
+        """Recover one bounded batch per queue and report whether the charge scan has another page."""
         if not self._pass_lock.acquire(blocking=False):
-            return
+            return False
         try:
             self._process(read_due_runs, lambda work: self._compensation.advance_run(work.activity_id, work.id))
-            self._process(read_recoverable_charges, self._recover_charge)
+            more_charges = self._process(read_recoverable_charges, self._recover_charge)
             self._process(read_recoverable_reversals, lambda work: self._compensation.reverse(work.activity_id, work.id))
+            return more_charges
         finally:
             self._pass_lock.release()
 
     def _process(
         self, read_batch: ReadBatch,
         recover: Callable[[RecoveryWork], object],
-    ) -> None:
+    ) -> bool:
         try:
             with self._sessions() as session:
                 items = read_batch(session, self._cursors.get(read_batch), self._batch_size)
         except (DatabaseConnectionError, DBAPIError):
             logger.warning("Enrollment recovery scan will retry after a database failure")
-            return
+            return False
         except Exception as error:
             logger.error("Enrollment recovery skipped a failed scan (type=%s)", type(error).__name__)
-            return
+            return False
         # Rotate even when a candidate remains unresolved, so one failure cannot starve the queue.
-        self._cursors[read_batch] = items[-1].id if len(items) == self._batch_size else None
+        page_full = len(items) == self._batch_size
+        self._cursors[read_batch] = items[-1].id if page_full else None
         for item in items:
             try:
                 recover(item)
@@ -72,6 +74,7 @@ class EnrollmentRecovery:
                 logger.warning("Enrollment recovery found an incompatible payment operation")
             except Exception as error:
                 logger.error("Enrollment recovery left an operation pending (type=%s)", type(error).__name__)
+        return page_full
 
     def _recover_charge(self, work: RecoveryWork) -> None:
         if work.stopped:

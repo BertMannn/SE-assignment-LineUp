@@ -2,7 +2,7 @@ from datetime import datetime
 from uuid import uuid4
 
 from app.activity.service import ActivityAvailability, ActivityDetails, ActivitySchedule
-from app.api.activity import _activity_response
+from app.api.activity import activity_response
 from app.main import app
 from app.venue.service import CourtSummary, VenueSummary
 
@@ -19,7 +19,7 @@ def test_activity_response_normalizes_aware_times_and_preserves_independent_stat
         confirmation_status="payment_processing", availability=ActivityAvailability(2, 0, "closed"),
     )
 
-    response = _activity_response(details).model_dump(mode="json")
+    response = activity_response(details).model_dump(mode="json")
 
     assert response["id"] == str(activity_id)
     assert response["starts_at"] == "2099-01-15T14:00:00Z"

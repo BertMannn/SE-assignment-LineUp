@@ -1,6 +1,7 @@
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from typing import Literal, cast
 from uuid import UUID, uuid4
 
 from sqlalchemy.orm import Session, sessionmaker
@@ -11,7 +12,7 @@ from app.data_access.models import Payment as PaymentRecord
 from app.data_access.models import PaymentAdjustment, PaymentAttempt
 from app.data_access.payment_methods import insert_payment_method, list_payment_methods, lock_owned_method
 from app.data_access.payments import (
-    InitialCharge, add_initial_collection, add_payment_attempt, read_latest_payment_sequences,
+    ChargeContext, add_charge_workflows, add_payment_attempt, read_latest_payment_sequences,
 )
 from app.integrations.payment_provider import (
     AdjustmentErrorCode, AdjustmentRejected, AdjustmentRequest, AdjustmentResult, ChargeRequest, ChargeResult,
@@ -49,6 +50,45 @@ class RegisteredMethod:
     registered_at: datetime
 
 
+AdjustmentKind = Literal["refund", "reversal"]
+AdjustmentStatus = Literal["requested", "resolving", "succeeded", "needs_attention"]
+PublicPaymentStatus = Literal["pending", "processing", "successful", "failed", "reversed", "refunded"]
+
+
+@dataclass(frozen=True)
+class AdjustmentStatusDetails:
+    kind: AdjustmentKind
+    status: AdjustmentStatus
+
+
+@dataclass(frozen=True)
+class PaymentStatusDetails:
+    status: PublicPaymentStatus
+    adjustment: AdjustmentStatusDetails | None
+
+
+_PAYMENT_STATUS: dict[str | None, PublicPaymentStatus] = {
+    None: "pending",
+    "queued": "processing",
+    "collecting": "processing",
+    "stopping": "processing",
+    "stopped": "pending",
+    "succeeded": "successful",
+    "failed": "failed",
+}
+
+
+def project_payment(
+    state: str | None, adjustment_kind: str | None, adjustment_state: str | None,
+) -> PaymentStatusDetails:
+    if adjustment_kind is None:
+        return PaymentStatusDetails(_PAYMENT_STATUS[state], None)
+    adjustment = AdjustmentStatusDetails(cast(AdjustmentKind, adjustment_kind), cast(AdjustmentStatus, adjustment_state))
+    if adjustment.status == "succeeded":
+        return PaymentStatusDetails("reversed" if adjustment.kind == "reversal" else "refunded", adjustment)
+    return PaymentStatusDetails("processing", adjustment)
+
+
 def _authorize_player(session: Session, account_id: UUID, *, lock: bool = False) -> None:
     account = find_current_account(session, account_id, lock=lock)
     if account is None:
@@ -62,10 +102,10 @@ def authorize_enrollment_method(session: Session, player_id: UUID, method_id: UU
     return lock_owned_method(session, player_id, method_id)
 
 
-def prepare_confirmation_payments(
-    session: Session, *, run_id: UUID, enrollment_ids: Sequence[UUID], amount_minor: int, created_at: datetime,
+def prepare_enrollment_payments(
+    session: Session, *, run_id: UUID | None, enrollment_ids: Sequence[UUID], amount_minor: int, created_at: datetime,
 ) -> None:
-    """Queue each member's original attempt under Enrollment's activity lock and transaction."""
+    """Queue original attempts under Enrollment's activity lock and transaction."""
     latest_sequences = read_latest_payment_sequences(session, enrollment_ids)
     payments = [
         PaymentRecord(
@@ -79,21 +119,21 @@ def prepare_confirmation_payments(
         PaymentAttempt(id=uuid4(), payment_id=payment.id, attempt_no=1, state="ready", created_at=created_at)
         for payment in payments
     ]
-    add_initial_collection(session, payments, attempts)
+    add_charge_workflows(session, payments, attempts)
 
 
 def _charge_key(attempt_id: UUID) -> str:
     return f"charge:{attempt_id}"
 
 
-def _charge_request(charge: InitialCharge) -> ChargeRequest:
+def _charge_request(charge: ChargeContext) -> ChargeRequest:
     return ChargeRequest(
         operation_key=_charge_key(charge.attempt.id), amount_minor=charge.payment.amount_minor,
         method_reference=charge.method_reference,
     )
 
 
-def _valid_attempt_order(charge: InitialCharge) -> bool:
+def _valid_attempt_order(charge: ChargeContext) -> bool:
     return charge.attempt.attempt_no == 1 or (charge.attempt.attempt_no == 2 and charge.original_declined)
 
 
@@ -134,7 +174,7 @@ class Payment:
         self._sessions = sessions
         self._provider = provider
 
-    def prepare_charge(self, charge: InitialCharge, checked_at: datetime) -> ChargeRequest:
+    def prepare_charge(self, charge: ChargeContext, checked_at: datetime) -> ChargeRequest:
         """Prepare an authorized attempt in Enrollment's locked transaction."""
         payment, attempt = charge.payment, charge.attempt
         if not charge.is_current or not _valid_attempt_order(charge):
@@ -148,12 +188,12 @@ class Payment:
             raise ChargeDispatchRejected("Charge is unavailable for submission")
         return _charge_request(charge)
 
-    def prepare_stopped_charge_resolution(self, charge: InitialCharge) -> ChargeRequest:
+    def prepare_stopped_charge_resolution(self, charge: ChargeContext) -> ChargeRequest:
         if charge.attempt.state != "in_flight" or not _valid_attempt_order(charge):
             raise ChargeDispatchRejected("Charge is unavailable for stopped resolution")
         return _charge_request(charge)
 
-    def is_new_outcome(self, charge: InitialCharge, result: ChargeResult) -> bool:
+    def is_new_outcome(self, charge: ChargeContext, result: ChargeResult) -> bool:
         attempt = charge.attempt
         terminal_states = {"succeeded", "declined", "suppressed"}
         if result.operation_key != _charge_key(attempt.id) or result.outcome not in terminal_states:
@@ -172,7 +212,7 @@ class Payment:
         return True
 
     def apply_charge_outcome(
-        self, session: Session, charge: InitialCharge, result: ChargeResult, *,
+        self, session: Session, charge: ChargeContext, result: ChargeResult, *,
         checked_at: datetime, collection_authorized: bool,
     ) -> UUID | None:
         """Record a validated new result and return the identity of any additional attempt."""

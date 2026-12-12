@@ -4,7 +4,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.activity.service import lock_activity_for_enrollment
 from app.data_access.activities import database_clock
-from app.data_access.payments import read_initial_charge
+from app.data_access.payments import read_charge
 from app.modules.payment import ChargeDispatchRejected, ChargeRequest, ChargeResult, Payment
 
 
@@ -25,22 +25,28 @@ class EnrollmentChargeDispatch:
         with self._sessions.begin() as session:
             activity = lock_activity_for_enrollment(session, activity_id)
             if activity is None:
-                raise ChargeDispatchRejected("Activity is unavailable for initial collection")
-            charge = read_initial_charge(session, activity_id, attempt_id)
+                raise ChargeDispatchRejected("Activity is unavailable for collection")
+            charge = read_charge(session, activity_id, attempt_id)
             if charge is None:
-                raise ChargeDispatchRejected("Charge is unavailable for initial collection")
+                raise ChargeDispatchRejected("Charge is unavailable for collection")
             checked_at = database_clock(session)
+            held = charge.enrollment.participation_state == "holding_place"
+            if charge.run is None:
+                # An accepted late join can collect after the enrollment window closes.
+                if stopped or activity.confirmation_state != "confirmed" or not held:
+                    raise ChargeDispatchRejected("Late-join collection is no longer authorized")
+                return self._payment.prepare_charge(charge, checked_at)
             closed = checked_at >= activity.enrollment_deadline_at
             if stopped:
                 if not (
                     closed or activity.confirmation_state == "cancelled" or charge.run.state == "compensating"
-                    or charge.payment.state == "stopping" or charge.enrollment.participation_state != "holding_place"
+                    or charge.payment.state == "stopping" or not held
                 ):
                     raise ChargeDispatchRejected("Initial collection has no stop decision")
                 return self._payment.prepare_stopped_charge_resolution(charge)
             if (
                 closed or activity.confirmation_state != "payment_processing" or charge.run.state != "collecting"
-                or charge.enrollment.participation_state != "holding_place"
+                or not held
             ):
                 raise ChargeDispatchRejected("Initial collection is no longer authorized")
             return self._payment.prepare_charge(charge, checked_at)
