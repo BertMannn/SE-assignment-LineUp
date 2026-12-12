@@ -5,10 +5,10 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.activity.service import confirm_activity, lock_activity_for_enrollment
 from app.data_access.activities import database_clock
-from app.data_access.adjustments import read_compensation_charges
+from app.data_access.adjustments import CompensationCharge, read_compensation_charges
 from app.data_access.payments import ChargeContext, read_charge, read_confirmation_cohort
 from app.data_access.recovery import request_recovery
-from app.modules.payment import ChargeOutcomeRejected, ChargeResult, Payment, request_reversals
+from app.modules.payment import ChargeOutcomeRejected, ChargeResult, Payment, request_adjustments
 
 from .charge_dispatch import EnrollmentChargeDispatch
 
@@ -48,13 +48,24 @@ class EnrollmentConfirmation:
 
             run = charge.run
             if run is None:
-                if activity.confirmation_state != "confirmed" or (
-                    charge.enrollment.participation_state != "holding_place" or charge.payment.state != "collecting"
-                ):
-                    raise ChargeOutcomeRejected("Outcome is incompatible with active late-join collection")
-                return self._apply_collection_outcome(
-                    session, charge, result, collection_authorized=True, checked_at=database_clock(session),
+                collecting = charge.enrollment.participation_state == "holding_place" and charge.payment.state == "collecting"
+                stopped = (
+                    charge.enrollment.participation_state == "cancelled_by_player" and charge.payment.state == "stopping"
                 )
+                if activity.confirmation_state != "confirmed" or (
+                    not collecting and not stopped
+                ):
+                    raise ChargeOutcomeRejected("Outcome is incompatible with late-join collection")
+                checked_at = database_clock(session)
+                additional_id = self._apply_collection_outcome(
+                    session, charge, result, collection_authorized=collecting, checked_at=checked_at,
+                )
+                if stopped and result.outcome == "succeeded":
+                    request_adjustments(
+                        session, [CompensationCharge(charge.payment, charge.attempt, None)], checked_at, kind="refund",
+                    )
+                    request_recovery(session)
+                return additional_id
 
             if activity.confirmation_state not in {"payment_processing", "cancelled"} or run.state not in {
                 "collecting", "compensating",
@@ -97,7 +108,7 @@ class EnrollmentConfirmation:
                         run.state = "succeeded"
                         run.settled_at = checked_at
             if run.state == "compensating":
-                request_reversals(session, read_compensation_charges(session, run.id), checked_at)
+                request_adjustments(session, read_compensation_charges(session, run.id), checked_at, kind="reversal")
                 request_recovery(session)
             return additional_id
 
@@ -108,7 +119,7 @@ class EnrollmentConfirmation:
         additional_id = self._payment.apply_charge_outcome(
             session, charge, result, checked_at=checked_at, collection_authorized=collection_authorized,
         )
-        if charge.payment.state == "failed":
+        if charge.payment.state == "failed" and charge.enrollment.participation_state == "holding_place":
             charge.enrollment.participation_state = "removed_for_payment_failure"
             charge.enrollment.ended_at = checked_at
         return additional_id

@@ -5,13 +5,15 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.activity.service import close_expired_confirmation, lock_activity_for_enrollment, reopen_after_compensation
 from app.data_access.activities import database_clock
-from app.data_access.adjustments import read_adjustment_revision, read_compensation_charges, read_reversal_work
+from app.data_access.adjustments import (
+    CompensationCharge, read_adjustment_revision, read_compensation_charges, read_refund_work, read_reversal_work,
+)
 from app.data_access.enrollments import count_held_places
 from app.data_access.models import Activity, ConfirmationRun
 from app.data_access.payments import read_confirmation_cohort
 from app.modules.payment import (
-    AdjustmentErrorCode, AdjustmentRequest, AdjustmentResult, AdjustmentStateRejected, Payment,
-    request_reversals, stop_cohort_charges,
+    AdjustmentErrorCode, AdjustmentKind, AdjustmentRequest, AdjustmentResult, AdjustmentStateRejected, Payment,
+    request_adjustments, stop_collection,
 )
 
 
@@ -41,14 +43,14 @@ def advance_compensation(session: Session, activity: Activity, run: Confirmation
         run.failure_reason = "deadline_expired"
     if expired:
         close_expired_confirmation(activity)
-        stop_cohort_charges(charges, checked_at)
+        stop_collection(charges, checked_at)
         for member in cohort:
             enrollment = member.enrollment
             if enrollment.participation_state == "holding_place":
                 enrollment.participation_state = "cancelled_by_activity"
                 enrollment.ended_at = checked_at
 
-    request_reversals(session, charges, checked_at)
+    request_adjustments(session, charges, checked_at, kind="reversal")
 
     if {charge.payment.id for charge in charges} != {member.payment.id for member in cohort}:
         return
@@ -75,6 +77,30 @@ def advance_compensation(session: Session, activity: Activity, run: Confirmation
     run.settled_at = checked_at
 
 
+def _read_adjustment(
+    session: Session, activity_id: UUID, adjustment_id: UUID, kind: AdjustmentKind, *, preparing: bool,
+) -> tuple[CompensationCharge, ConfirmationRun | None]:
+    activity = lock_activity_for_enrollment(session, activity_id)
+    if kind == "refund":
+        charge = read_refund_work(session, activity_id, adjustment_id) if (
+            activity is not None and activity.confirmation_state == "confirmed"
+        ) else None
+        if charge is None:
+            raise AdjustmentStateRejected("Refund is outside an accepted player cancellation")
+        return charge, None
+
+    if activity is None or (preparing and activity.confirmation_state not in {"payment_processing", "cancelled"}):
+        raise AdjustmentStateRejected("Reversal activity is unavailable")
+    work = read_reversal_work(session, activity_id, adjustment_id)
+    if work is None or work.run.state not in {"compensating", "unsuccessful"}:
+        raise AdjustmentStateRejected("Reversal is outside a compensation run")
+    if work.run.state == "unsuccessful" and (
+        preparing or work.charge.adjustment is None or work.charge.adjustment.state != "succeeded"
+    ):
+        raise AdjustmentStateRejected("Settled run cannot accept a new reversal outcome")
+    return work.charge, work.run
+
+
 class EnrollmentCompensation:
     def __init__(self, sessions: sessionmaker[Session], payment: Payment) -> None:
         self._sessions = sessions
@@ -88,17 +114,18 @@ class EnrollmentCompensation:
                 advance_compensation(session, activity, run)
 
     def reverse(self, activity_id: UUID, adjustment_id: UUID, *, resume: bool = False) -> None:
+        self._dispatch(activity_id, adjustment_id, "reversal", resume=resume)
+
+    def refund(self, activity_id: UUID, adjustment_id: UUID, *, resume: bool = False) -> None:
+        self._dispatch(activity_id, adjustment_id, "refund", resume=resume)
+
+    def _dispatch(self, activity_id: UUID, adjustment_id: UUID, kind: AdjustmentKind, *, resume: bool) -> None:
         with self._sessions.begin() as session:
-            activity = lock_activity_for_enrollment(session, activity_id)
-            if activity is None or activity.confirmation_state not in {"payment_processing", "cancelled"}:
-                raise AdjustmentStateRejected("Reversal activity is unavailable")
-            work = read_reversal_work(session, activity_id, adjustment_id)
-            if work is None or work.run.state != "compensating":
-                raise AdjustmentStateRejected("Reversal is outside an active compensation run")
-            request = self._payment.prepare_reversal(work.charge, resume=resume)
+            charge, _ = _read_adjustment(session, activity_id, adjustment_id, kind, preparing=True)
+            request = self._payment.prepare_adjustment(charge, kind, resume=resume)
             session.flush()
             revision = read_adjustment_revision(session, adjustment_id)
-        result = self._payment.execute_reversal(request)
+        result = self._payment.execute_adjustment(request)
         self.apply_outcome(activity_id, adjustment_id, request, result, preparation_revision=revision)
 
     def apply_outcome(
@@ -106,24 +133,15 @@ class EnrollmentCompensation:
         result: AdjustmentResult | AdjustmentErrorCode, *, preparation_revision: str | None = None,
     ) -> None:
         with self._sessions.begin() as session:
-            activity = lock_activity_for_enrollment(session, activity_id)
-            if activity is None:
-                raise AdjustmentStateRejected("Reversal activity is unavailable")
-            work = read_reversal_work(session, activity_id, adjustment_id)
-            if work is None or work.run.state not in {"compensating", "unsuccessful"}:
-                raise AdjustmentStateRejected("Reversal is outside a compensation run")
-            if work.run.state == "unsuccessful" and (
-                work.charge.adjustment is None or work.charge.adjustment.state != "succeeded"
-            ):
-                raise AdjustmentStateRejected("Settled run cannot accept a new reversal outcome")
-            adjustment = work.charge.adjustment
+            charge, run = _read_adjustment(session, activity_id, adjustment_id, request.kind, preparing=False)
+            adjustment = charge.adjustment
             if not isinstance(result, AdjustmentResult) and adjustment is not None and adjustment.state == "resolving":
                 if preparation_revision is None:
-                    raise AdjustmentStateRejected("Reversal failure requires its preparation revision")
+                    raise AdjustmentStateRejected("Adjustment failure requires its preparation revision")
                 if preparation_revision != read_adjustment_revision(session, adjustment_id):
                     return
-            changed = self._payment.apply_reversal_outcome(work.charge, request, result, database_clock(session))
-            if changed:
-                advance_compensation(session, activity, work.run)
+            changed = self._payment.apply_adjustment_outcome(charge, request, result, database_clock(session))
+            if changed and run is not None:
+                advance_compensation(session, session.get_one(Activity, activity_id), run)
         if changed and not isinstance(result, AdjustmentResult):
-            logger.warning("Payment reversal needs attention (code=%s)", result)
+            logger.warning("Payment %s needs attention (code=%s)", request.kind, result)

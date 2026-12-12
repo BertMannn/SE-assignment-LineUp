@@ -15,7 +15,7 @@ from app.enrollment import compensation
 from app.enrollment.charge_dispatch import EnrollmentChargeDispatch
 from app.enrollment.compensation import EnrollmentCompensation
 from app.enrollment.recovery import EnrollmentRecovery
-from app.enrollment.service import EnrollmentAdmission
+from app.enrollment.service import EnrollmentAdmission, EnrollmentCancellation
 from app.integrations.payment_provider import AdjustmentRejected, PaymentProviderUnavailable, SimulatedPaymentProvider
 from app.modules.deadline_scheduler import schedule_recovery
 from app.modules.payment import AdjustmentStateRejected, Payment as PaymentModule
@@ -203,22 +203,32 @@ def test_needs_attention_is_parked_until_explicit_resume(failed_cohort, migrated
     assert completed.state == "succeeded" and completed.last_error_code is None
 
 
-def test_stale_failure_cannot_park_a_resumed_reversal_after_provider_response_loss(
-    failed_cohort, migrated_database, postgres_sessions,
+@pytest.mark.parametrize("kind", ["reversal", "refund"])
+def test_stale_failure_cannot_park_a_resumed_adjustment_after_provider_response_loss(
+    failed_cohort, make_cohort, migrated_database, postgres_sessions, kind,
 ):
-    activity, _ = failed_cohort(2)
-    reversal, = adjustment_rows(postgres_sessions)
+    if kind == "reversal":
+        activity, _ = failed_cohort(2)
+        deliver = EnrollmentCompensation.reverse
+    else:
+        activity, (member,) = make_cohort(1)
+        workflow, _ = services(postgres_sessions)
+        workflow.collect(activity, member.attempt_id)
+        EnrollmentCancellation(postgres_sessions).cancel(member.join.player, member.join.identity)
+        deliver = EnrollmentCompensation.refund
+    adjustment, = adjustment_rows(postgres_sessions)
     entered, release = Event(), Event()
 
     class DelayedFailure(SimulatedPaymentProvider):
-        def reverse(self, request):
+        def _adjust(self, request, *, expected_kind):
+            assert request.kind == expected_kind == kind
             entered.set()
             assert release.wait(12), "Test did not release the older failure"
             raise AdjustmentRejected("provider_rejected")
 
     class LostResponse(SimulatedPaymentProvider):
-        def reverse(self, request):
-            super().reverse(request)
+        def _adjust(self, request, *, expected_kind):
+            super()._adjust(request, expected_kind=expected_kind)
             raise PaymentProviderUnavailable("Adjustment outcome is unknown")
 
     original = EnrollmentCompensation(
@@ -233,13 +243,13 @@ def test_stale_failure_cannot_park_a_resumed_reversal_after_provider_response_lo
         postgres_sessions, PaymentModule(postgres_sessions, LostResponse(postgres_sessions)),
     )
     with ThreadPoolExecutor(max_workers=1) as pool:
-        waiting = pool.submit(original.reverse, activity, reversal.id)
+        waiting = pool.submit(deliver, original, activity, adjustment.id)
         try:
             assert entered.wait(8)
-            hard_failure.reverse(activity, reversal.id)
+            deliver(hard_failure, activity, adjustment.id)
             assert adjustment_rows(postgres_sessions)[0].state == "needs_attention"
             with pytest.raises(PaymentProviderUnavailable):
-                resumed.reverse(activity, reversal.id, resume=True)
+                deliver(resumed, activity, adjustment.id, resume=True)
             assert adjustment_rows(postgres_sessions)[0].state == "resolving"
         finally:
             release.set()
@@ -247,8 +257,9 @@ def test_stale_failure_cannot_park_a_resumed_reversal_after_provider_response_lo
     assert adjustment_rows(postgres_sessions)[0].state == "resolving"
     recovery_service(postgres_sessions).run_pass()
     completed, = adjustment_rows(postgres_sessions)
-    assert (completed.id, completed.state) == (reversal.id, "succeeded")
-    assert len([row for row in ledger_rows(migrated_database) if row.kind == "reversal"]) == 1
+    assert (completed.id, completed.state) == (adjustment.id, "succeeded")
+    operation, = [row for row in ledger_rows(migrated_database) if row.kind == kind]
+    assert operation.operation_key == f"{kind}:{adjustment.id}"
 
 
 @pytest.mark.parametrize("charge_wins", [False, True])

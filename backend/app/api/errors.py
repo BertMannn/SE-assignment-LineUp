@@ -91,6 +91,8 @@ _ENROLLMENT_ERRORS = {
     "ENROLLMENT_CLOSED": (409, "Enrollment for this activity is closed."),
     "ACTIVITY_PAYMENT_PROCESSING": (409, "This activity is processing its initial payments."),
     "ACTIVITY_CANCELLED": (409, "This activity has been cancelled."),
+    "CANCELLATION_DEADLINE_PASSED": (409, "The cancellation deadline has passed."),
+    "ENROLLMENT_NOT_CANCELLABLE": (409, "This enrollment cannot be cancelled."),
 }
 
 

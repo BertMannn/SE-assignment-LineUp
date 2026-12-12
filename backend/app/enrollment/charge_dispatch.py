@@ -33,6 +33,10 @@ class EnrollmentChargeDispatch:
             held = charge.enrollment.participation_state == "holding_place"
             if charge.run is None:
                 # An accepted late join can collect after the enrollment window closes.
+                if activity.confirmation_state == "confirmed" and stopped and (
+                    charge.enrollment.participation_state == "cancelled_by_player" and charge.payment.state == "stopping"
+                ):
+                    return self._payment.prepare_stopped_charge_resolution(charge)
                 if stopped or activity.confirmation_state != "confirmed" or not held:
                     raise ChargeDispatchRejected("Late-join collection is no longer authorized")
                 return self._payment.prepare_charge(charge, checked_at)

@@ -24,6 +24,10 @@ class JoinRequest(BaseModel):
     payment_method_id: CanonicalId
 
 
+class CancellationRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
+
+
 class EnrollmentResponse(BaseModel):
     id: UUID
     activity: ActivityResponse
@@ -83,3 +87,12 @@ def enrollment_detail(
     enrollment_id: CanonicalId, account_id: PlayerId, status: StatusService,
 ) -> Success[EnrollmentResponse]:
     return Success[EnrollmentResponse](data=_response(status.get(account_id, enrollment_id)))
+
+
+def cancel_enrollment(
+    enrollment_id: CanonicalId, body: CancellationRequest, request: Request, account_id: PlayerId,
+) -> Success[EnrollmentResponse]:
+    service = request.app.state.enrollment_cancellation
+    if service is None:
+        raise unavailable()
+    return Success[EnrollmentResponse](data=_response(service.cancel(account_id, enrollment_id)))

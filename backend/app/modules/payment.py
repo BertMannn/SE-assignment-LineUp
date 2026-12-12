@@ -41,7 +41,7 @@ class ChargeOutcomeRejected(RuntimeError):
 
 
 class AdjustmentStateRejected(RuntimeError):
-    """The reversal cannot take the requested transition in its current state."""
+    """The adjustment cannot take the requested transition in its current state."""
 
 
 @dataclass(frozen=True)
@@ -137,10 +137,12 @@ def _valid_attempt_order(charge: ChargeContext) -> bool:
     return charge.attempt.attempt_no == 1 or (charge.attempt.attempt_no == 2 and charge.original_declined)
 
 
-def request_reversals(session: Session, charges: Sequence[CompensationCharge], checked_at: datetime) -> None:
+def request_adjustments(
+    session: Session, charges: Sequence[CompensationCharge], checked_at: datetime, *, kind: AdjustmentKind,
+) -> None:
     adjustments = [
         PaymentAdjustment(
-            id=uuid4(), charge_attempt_id=charge.attempt.id, kind="reversal", state="requested",
+            id=uuid4(), charge_attempt_id=charge.attempt.id, kind=kind, state="requested",
             requested_at=checked_at,
         )
         for charge in charges if charge.attempt.state == "succeeded" and charge.adjustment is None
@@ -148,7 +150,7 @@ def request_reversals(session: Session, charges: Sequence[CompensationCharge], c
     add_adjustments(session, adjustments)
 
 
-def stop_cohort_charges(charges: Sequence[CompensationCharge], checked_at: datetime) -> None:
+def stop_collection(charges: Sequence[CompensationCharge], checked_at: datetime) -> None:
     in_flight = {charge.payment.id for charge in charges if charge.attempt.state == "in_flight"}
     for charge in charges:
         # A Ready attempt cannot have reached the provider through the Activity-locked preparation phase.
@@ -159,12 +161,12 @@ def stop_cohort_charges(charges: Sequence[CompensationCharge], checked_at: datet
             charge.payment.state = "stopping" if charge.payment.id in in_flight else "stopped"
 
 
-def _reversal_request(charge: CompensationCharge) -> AdjustmentRequest:
+def _adjustment_request(charge: CompensationCharge, kind: AdjustmentKind) -> AdjustmentRequest:
     adjustment, attempt = charge.adjustment, charge.attempt
-    if adjustment is None or adjustment.kind != "reversal" or attempt.state != "succeeded" or not attempt.provider_reference:
-        raise AdjustmentStateRejected("Reversal requires a successful charge reference")
+    if adjustment is None or adjustment.kind != kind or attempt.state != "succeeded" or not attempt.provider_reference:
+        raise AdjustmentStateRejected("Adjustment requires a successful charge reference")
     return AdjustmentRequest(
-        kind="reversal", operation_key=f"reversal:{adjustment.id}",
+        kind=kind, operation_key=f"{kind}:{adjustment.id}",
         target_charge_key=attempt.provider_reference, amount_minor=charge.payment.amount_minor,
     )
 
@@ -244,53 +246,57 @@ class Payment:
         """Resolve a stopped charge outside the domain transaction."""
         return self._provider.resolve_or_suppress_charge(request)
 
-    def prepare_reversal(self, charge: CompensationCharge, *, resume: bool) -> AdjustmentRequest:
-        request = _reversal_request(charge)
+    def prepare_adjustment(
+        self, charge: CompensationCharge, kind: AdjustmentKind, *, resume: bool,
+    ) -> AdjustmentRequest:
+        request = _adjustment_request(charge, kind)
         adjustment = charge.adjustment
         allowed = {"requested", "resolving"} if not resume else {"needs_attention"}
         if adjustment is None or adjustment.state not in allowed:
-            raise AdjustmentStateRejected("Reversal is unavailable for dispatch")
+            raise AdjustmentStateRejected("Adjustment is unavailable for dispatch")
         adjustment.state = "resolving"
         adjustment.last_error_code = None
         return request
 
-    def execute_reversal(self, request: AdjustmentRequest) -> AdjustmentResult | AdjustmentErrorCode:
+    def execute_adjustment(self, request: AdjustmentRequest) -> AdjustmentResult | AdjustmentErrorCode:
         try:
+            if request.kind == "refund":
+                return self._provider.refund(request)
             return self._provider.reverse(request)
         except AdjustmentRejected as error:
             return error.code
         except OperationPayloadConflict:
             return "payload_conflict"
 
-    def apply_reversal_outcome(
+    def apply_adjustment_outcome(
         self, charge: CompensationCharge, request: AdjustmentRequest,
         result: AdjustmentResult | AdjustmentErrorCode, checked_at: datetime,
     ) -> bool:
-        if request != _reversal_request(charge):
-            raise AdjustmentStateRejected("Outcome does not match the stored reversal")
+        if request != _adjustment_request(charge, request.kind):
+            raise AdjustmentStateRejected("Outcome does not match the stored adjustment")
         adjustment = charge.adjustment
         if adjustment is None:
-            raise AdjustmentStateRejected("Reversal is missing")
+            raise AdjustmentStateRejected("Adjustment is missing")
         if isinstance(result, AdjustmentResult):
             if result.operation_key != request.operation_key or not result.provider_reference:
-                raise AdjustmentStateRejected("Outcome does not identify this reversal")
+                raise AdjustmentStateRejected("Outcome does not identify this adjustment")
             if adjustment.state == "succeeded":
                 if adjustment.provider_reference != result.provider_reference:
-                    raise AdjustmentStateRejected("Outcome conflicts with the completed reversal")
+                    raise AdjustmentStateRejected("Outcome conflicts with the completed adjustment")
                 return False
             if adjustment.state not in {"resolving", "needs_attention"}:
-                raise AdjustmentStateRejected("Reversal has not been dispatched")
+                raise AdjustmentStateRejected("Adjustment has not been dispatched")
             adjustment.state = "succeeded"
             adjustment.completed_at = checked_at
             adjustment.provider_reference = result.provider_reference
             adjustment.last_error_code = None
         else:
             if result not in {"provider_rejected", "invalid_target", "already_adjusted", "payload_conflict"}:
-                raise AdjustmentStateRejected("Reversal outcome has an unknown diagnostic code")
+                raise AdjustmentStateRejected("Adjustment outcome has an unknown diagnostic code")
             if adjustment.state in {"succeeded", "needs_attention"}:
                 return False
             if adjustment.state != "resolving":
-                raise AdjustmentStateRejected("Reversal has not been dispatched")
+                raise AdjustmentStateRejected("Adjustment has not been dispatched")
             adjustment.state = "needs_attention"
             adjustment.last_error_code = result
         return True

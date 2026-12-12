@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.data_access.database import DatabaseConnectionError
 from app.data_access.recovery import (
-    RecoveryWork, read_due_runs, read_recoverable_charges, read_recoverable_reversals,
+    RecoveryWork, read_due_runs, read_recoverable_charges, read_recoverable_refunds, read_recoverable_reversals,
 )
 from app.modules.payment import (
     AdjustmentStateRejected, ChargeDispatchRejected, ChargeOutcomeRejected, OperationPayloadConflict,
@@ -42,6 +42,7 @@ class EnrollmentRecovery:
             self._process(read_due_runs, lambda work: self._compensation.advance_run(work.activity_id, work.id))
             more_charges = self._process(read_recoverable_charges, self._recover_charge)
             self._process(read_recoverable_reversals, lambda work: self._compensation.reverse(work.activity_id, work.id))
+            self._process(read_recoverable_refunds, lambda work: self._compensation.refund(work.activity_id, work.id))
             return more_charges
         finally:
             self._pass_lock.release()
