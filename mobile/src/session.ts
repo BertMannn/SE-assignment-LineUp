@@ -142,6 +142,7 @@ export class SessionController {
       list: signal => request(signal, () => api.list(stored.token, signal)),
       detail: (id, signal) => request(signal, () => api.detail(stored.token, id, signal)),
       join: (intent, signal) => request(signal, () => api.join(stored.token, intent, signal)),
+      cancel: (id, signal) => request(signal, () => api.cancel(stored.token, id, signal)),
     });
   }
 

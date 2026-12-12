@@ -1,9 +1,9 @@
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import type { Activity } from './activityApi';
-import { discoveryCard } from './discoveryPresentation';
+import { discoveryCard, discoveryDetails } from './discoveryPresentation';
 import type { Enrollment, JoinIntent } from './enrollmentApi';
 import { collectionNotice, enrollmentStatus } from './enrollmentPresentation';
-import { selectedJoinMethod, type EnrollmentController, type EnrollmentView } from './enrollments';
+import { canRequestCancellation, selectedJoinMethod, type EnrollmentController, type EnrollmentView } from './enrollments';
 import type { MethodsView } from './paymentMethods';
 
 function Action({ title, run, disabled = false }: { title: string; run(): void; disabled?: boolean }) {
@@ -58,15 +58,18 @@ function EnrollmentCard({ row, open }: { row: Enrollment; open?: () => void }) {
     <Text style={styles.body}>Participants: {activity.participants}</Text>
     <Text style={styles.body}>Participation: {status.participation}</Text>
     <Text style={styles.body}>Activity confirmation: {activity.confirmation}</Text>
-    <Text style={styles.body}>Payment: {status.payment}</Text>
+    {!open && discoveryDetails(row.activity).rows.filter(([label]) =>
+      label === 'Cancellation deadline' || label === 'Enrollment availability').map(([label, value]) =>
+      <Text key={label} style={styles.body}>{label}: {value}</Text>)}
+    <Text style={styles.body}>Simulated payment: {status.payment}</Text>
     {status.adjustmentText && <Text style={styles.body}>{status.adjustmentText}</Text>}
     {status.notice && <Text style={styles.body}>{status.notice}</Text>}
     {open && <Action title="View enrollment details" run={open} />}
   </View>;
 }
 
-export function MyGames({ view, controller, recover }: {
-  view: EnrollmentView; controller: EnrollmentController; recover: RecoveryAction;
+export function MyGames({ view, controller, recover, refreshDiscovery }: {
+  view: EnrollmentView; controller: EnrollmentController; recover: RecoveryAction; refreshDiscovery(): void;
 }) {
   return <View style={styles.stack}>
     <Text accessibilityRole="header" style={styles.heading}>{view.detailId ? 'Enrollment details' : 'My Games'}</Text>
@@ -82,6 +85,19 @@ export function MyGames({ view, controller, recover }: {
     {view.rows?.length === 0 && !view.error && <Text style={styles.body}>You have no enrollments yet.</Text>}
     {view.rows?.map(row => <EnrollmentCard key={row.id} row={row}
       open={view.detailId ? undefined : () => controller.open(row.id)} />)}
+    {view.cancellationFeedback && <Text accessibilityRole="alert" style={styles.body}>{view.cancellationFeedback.text}</Text>}
+    {view.detailId && view.cancelling === view.detailId &&
+      <Text accessibilityLiveRegion="polite" style={styles.body}>Submitting cancellation…</Text>}
+    {view.confirmingCancellation && <View style={styles.card}>
+      <Text accessibilityRole="header" style={styles.label}>Cancel this enrollment?</Text>
+      <Text style={styles.body}>Cancelling releases your place. Any applicable simulated refund may take time to process.</Text>
+      <Action title="Keep my place" run={() => controller.dismissCancellation()} />
+      <Action title="Confirm cancellation" disabled={!canRequestCancellation(view)}
+        run={() => void controller.confirmCancellation(refreshDiscovery)} />
+    </View>}
+    {!view.confirmingCancellation && view.rows?.some(row => row.id === view.detailId && row.cancellation_allowed) &&
+      <Action title={view.cancellationFeedback?.uncertain ? 'Retry cancellation' : 'Cancel enrollment'}
+        disabled={!canRequestCancellation(view)} run={() => controller.requestCancellation()} />}
   </View>;
 }
 

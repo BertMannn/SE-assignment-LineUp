@@ -50,6 +50,7 @@ const codes = {
   MALFORMED_JSON: 400, ROLE_FORBIDDEN: 403, ACTIVITY_NOT_FOUND: 404, PAYMENT_METHOD_NOT_FOUND: 404,
   ENROLLMENT_NOT_FOUND: 404, ENROLLMENT_ID_CONFLICT: 409, ALREADY_ENROLLED: 409, ACTIVITY_FULL: 409,
   ENROLLMENT_CLOSED: 409, ACTIVITY_PAYMENT_PROCESSING: 409, ACTIVITY_CANCELLED: 409, VALIDATION_ERROR: 422,
+  CANCELLATION_DEADLINE_PASSED: 409, ENROLLMENT_NOT_CANCELLABLE: 409,
   INTERNAL_ERROR: 500, TEMPORARILY_UNAVAILABLE: 503,
 } as const;
 type Failure = keyof typeof codes | 'invalid-session';
@@ -57,17 +58,22 @@ export type EnrollmentResult<T> = ApiResult<T, Failure>;
 export type EnrollmentFailure = Extract<EnrollmentResult<never>, { ok: false }>['reason'];
 const history = '/api/v1/me/enrollments';
 
-function classify(operation: 'join' | 'detail' | 'list', status: number, payload: unknown): { reason: Failure | 'unexpected' } {
+function classify(operation: 'join' | 'cancel' | 'detail' | 'list', status: number, payload: unknown): { reason: Failure | 'unexpected' } {
   if (status === 401) return { reason: 'invalid-session' };
   if (isObject(payload) && hasKeys(payload, 'error') && isObject(payload.error) &&
       typeof payload.error.message === 'string' && typeof payload.error.code === 'string' &&
       Object.hasOwn(codes, payload.error.code) && codes[payload.error.code as keyof typeof codes] === status) {
     const code = payload.error.code as keyof typeof codes;
     if (status === 404) {
-      if (operation === 'detail' && code === 'ENROLLMENT_NOT_FOUND') return { reason: code };
+      if ((operation === 'detail' || operation === 'cancel') && code === 'ENROLLMENT_NOT_FOUND') return { reason: code };
       if (operation !== 'join' || code === 'ENROLLMENT_NOT_FOUND') return { reason: 'unexpected' };
     }
-    if ((status === 409 || status === 400) && operation !== 'join') return { reason: 'unexpected' };
+    if (status === 409) {
+      const cancellationCode = code === 'CANCELLATION_DEADLINE_PASSED' || code === 'ENROLLMENT_NOT_CANCELLABLE';
+      if (operation === 'cancel' ? !cancellationCode && code !== 'ACTIVITY_PAYMENT_PROCESSING'
+        : operation !== 'join' || cancellationCode) return { reason: 'unexpected' };
+    }
+    if (status === 400 && operation !== 'join' && operation !== 'cancel') return { reason: 'unexpected' };
     return { reason: code };
   }
   return { reason: 'unexpected' };
@@ -94,6 +100,12 @@ export function createEnrollmentApi(origin: string | undefined, fetch: Request, 
       if (!isUuid(id)) return Promise.resolve({ ok: false, reason: 'VALIDATION_ERROR' });
       return send(`${history}/${id}`, 200, (value): value is Enrollment => isEnrollment(value) && value.id === id,
         (status, payload) => classify('detail', status, payload), { token, signal });
+    },
+    cancel(token: string, id: string, signal?: AbortSignal): Promise<EnrollmentResult<Enrollment>> {
+      if (!isUuid(id)) return Promise.resolve({ ok: false, reason: 'VALIDATION_ERROR' });
+      return send(`${history}/${id}/cancellation`, 200, (value): value is Enrollment =>
+        isEnrollment(value) && value.id === id && value.participation_status === 'cancelled_by_player',
+      (status, payload) => classify('cancel', status, payload), { token, body: {}, signal });
     },
   };
 }

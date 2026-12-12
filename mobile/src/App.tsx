@@ -191,7 +191,8 @@ export default function App() {
           </View>
         );
       case 'authenticated':
-        if (selectedTab === 'games') return <MyGames view={enrollment} controller={enrollments} recover={recover} />;
+        if (selectedTab === 'games') return <MyGames view={enrollment} controller={enrollments} recover={recover}
+          refreshDiscovery={() => void controller.discovery.refresh()} />;
         if (selectedTab === 'methods') return <PaymentMethods view={methods} back={() => setTab(methodsBack)} />;
         if (selectedTab === 'account') return (
           <View style={styles.card}>
