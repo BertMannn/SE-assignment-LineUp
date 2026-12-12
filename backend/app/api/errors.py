@@ -15,6 +15,7 @@ from app.authentication.passwords import InvalidPassword
 from app.authentication.service import EmailAlreadyRegistered, InvalidCredentials, InvalidEmail
 from app.authentication.tokens import InvalidToken
 from app.data_access.database import DatabaseConnectionError
+from app.enrollment.service import EnrollmentRejected
 from app.modules.payment import MethodRegistrationUnavailable, PaymentAccountNotFound, PaymentRoleForbidden
 from app.modules.publication import CourtTimeConflict
 from app.venue.service import CourtNotFound, VenueAccessDenied, VenueAccountNotFound, VenueRoleForbidden
@@ -80,6 +81,30 @@ def internal_error() -> APIError:
     return APIError(500, "INTERNAL_ERROR", "An unexpected error occurred.")
 
 
+_ENROLLMENT_ERRORS = {
+    "ACTIVITY_NOT_FOUND": (404, "Activity not found."),
+    "PAYMENT_METHOD_NOT_FOUND": (404, "Payment method not found."),
+    "ENROLLMENT_NOT_FOUND": (404, "Enrollment not found."),
+    "ENROLLMENT_ID_CONFLICT": (409, "That enrollment ID is already in use."),
+    "ALREADY_ENROLLED": (409, "You already hold a place in this activity."),
+    "ACTIVITY_FULL": (409, "This activity is full."),
+    "ENROLLMENT_CLOSED": (409, "Enrollment for this activity is closed."),
+    "ACTIVITY_PAYMENT_PROCESSING": (409, "This activity is processing its initial payments."),
+    "ACTIVITY_CANCELLED": (409, "This activity has been cancelled."),
+}
+
+
+def _enrollment_error(error: EnrollmentRejected) -> APIError:
+    if error.code == "INVALID_TOKEN":
+        return invalid_token()
+    if error.code == "ROLE_FORBIDDEN":
+        return role_forbidden()
+    if error.code == "VALIDATION_ERROR":
+        return validation_error()
+    status, message = _ENROLLMENT_ERRORS[error.code]
+    return APIError(status, error.code, message)
+
+
 class VersionedRoute(APIRoute):
     """Translate versioned request failures without serializing inputs or exceptions."""
 
@@ -97,6 +122,8 @@ class VersionedRoute(APIRoute):
                 return await handler(request)
             except APIError as error:
                 return error.response()
+            except EnrollmentRejected as error:
+                return _enrollment_error(error).response()
             except RequestValidationError as error:
                 if any(issue["type"] == "json_invalid" for issue in error.errors()):
                     return malformed_json().response()

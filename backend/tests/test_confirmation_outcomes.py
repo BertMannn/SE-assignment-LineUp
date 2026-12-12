@@ -5,7 +5,7 @@ from uuid import uuid4
 import pytest
 
 from app.data_access.models import ConfirmationRun, Enrollment, Payment as PaymentRecord, PaymentAttempt
-from app.data_access.payments import InitialCharge
+from app.data_access.payments import ChargeContext
 from app.modules.payment import ChargeOutcomeRejected, ChargeResult, Payment
 
 
@@ -19,7 +19,7 @@ from app.modules.payment import ChargeOutcomeRejected, ChargeResult, Payment
 def test_outcome_validation_distinguishes_new_replayed_and_incompatible_results(state, outcome, expected):
     attempt_id = uuid4()
     key = f"charge:{attempt_id}"
-    charge = InitialCharge(
+    charge = ChargeContext(
         PaymentRecord(state="collecting"), PaymentAttempt(
             id=attempt_id, attempt_no=1, state=state, provider_reference=key if state == "succeeded" else None,
         ),

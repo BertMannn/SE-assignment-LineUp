@@ -67,7 +67,7 @@ class ActivityDiscovery:
         with self._sessions() as session:
             available = []
             for facts in read_discovery_facts(session, sport=sport):
-                details = _discovery_details(facts)
+                details = project_activity(facts)
                 if details.availability.enrollment_availability == "available":
                     available.append(details)
             return available
@@ -78,10 +78,10 @@ class ActivityDiscovery:
             if not facts:
                 raise ActivityNotFound
             row, = facts
-            return _discovery_details(row)
+            return project_activity(row)
 
 
-def _discovery_details(facts: DiscoveryFacts) -> ActivityDetails:
+def project_activity(facts: DiscoveryFacts) -> ActivityDetails:
     activity = facts.activity
     return ActivityDetails(
         id=activity.id,

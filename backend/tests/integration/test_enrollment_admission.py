@@ -14,7 +14,7 @@ from app.activity.service import ActivityDiscovery, read_activity_availability
 from app.data_access.activities import database_clock
 from app.data_access.models import Activity, ConfirmationRun, Court, Enrollment, Payment, PaymentAttempt, PaymentMethod, User, Venue
 from app.enrollment import service as enrollment_service
-from app.enrollment.service import AdmissionRequiresPaymentWorkflow, EnrollmentAdmission, EnrollmentRejected
+from app.enrollment.service import EnrollmentAdmission, EnrollmentRejected
 from app.integrations.payment_provider import SimulatedPaymentProvider
 
 
@@ -291,13 +291,22 @@ def test_full_activity_and_duplicate_have_distinct_rejections(service, request_j
     assert snapshot(migrated_database) == before
 
 
-def test_confirmed_payment_workflow_gate_leaves_all_rows_unchanged(service, actors, migrated_database):
+def test_confirmed_admission_prepares_one_standalone_workflow(service, actors, migrated_database):
     activity = publish(migrated_database, actors.courts[0], state="confirmed")
     request = Join(actors.players[0], activity, uuid4(), actors.methods[0])
-    before = snapshot(migrated_database)
-    with pytest.raises(AdmissionRequiresPaymentWorkflow):
-        request.submit(service)
-    assert snapshot(migrated_database) == before
+    assert request.submit(service).created
+    activities, enrollments, _, runs, payments, attempts = snapshot(migrated_database)
+    activity_row, = activities
+    enrollment, = enrollments
+    payment, = payments
+    attempt, = attempts
+    assert activity_row.confirmation_state == "confirmed"
+    assert enrollment.participation_state == "holding_place"
+    assert enrollment.payment_method_id == request.method
+    assert (payment.confirmation_run_id, payment.enrollment_id, payment.sequence_no, payment.amount_minor,
+            payment.state) == (None, enrollment.id, 1, 5250, "queued")
+    assert (attempt.payment_id, attempt.attempt_no, attempt.state) == (payment.id, 1, "ready")
+    assert runs == []
 
 
 def test_invalid_pending_count_cannot_create_an_oversized_cohort(service, actors, migrated_database):

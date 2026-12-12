@@ -2,24 +2,24 @@ from collections.abc import Sequence
 from typing import NamedTuple
 from uuid import UUID
 
-from sqlalchemy import Uuid, and_, any_, bindparam, func, select
+from sqlalchemy import Uuid, and_, any_, bindparam, func, or_, select
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import Session, aliased
 
 from .models import ConfirmationRun, Enrollment, Payment, PaymentAttempt, PaymentMethod
 
 
-class InitialCharge(NamedTuple):
+class ChargeContext(NamedTuple):
     payment: Payment
     attempt: PaymentAttempt
-    run: ConfirmationRun
+    run: ConfirmationRun | None
     enrollment: Enrollment
     method_reference: str
     is_current: bool
     original_declined: bool
 
 
-def read_initial_charge(session: Session, activity_id: UUID, attempt_id: UUID) -> InitialCharge | None:
+def read_charge(session: Session, activity_id: UUID, attempt_id: UUID) -> ChargeContext | None:
     newer_payment = aliased(Payment)
     newer_attempt = aliased(PaymentAttempt)
     has_newer_payment = select(newer_payment.id).where(
@@ -42,17 +42,17 @@ def read_initial_charge(session: Session, activity_id: UUID, attempt_id: UUID) -
         )
         .join_from(PaymentAttempt, Payment, Payment.id == PaymentAttempt.payment_id)
         .join(Enrollment, Enrollment.id == Payment.enrollment_id)
-        .join(ConfirmationRun, ConfirmationRun.id == Payment.confirmation_run_id)
+        .outerjoin(ConfirmationRun, ConfirmationRun.id == Payment.confirmation_run_id)
         .join(PaymentMethod, and_(
             PaymentMethod.id == Enrollment.payment_method_id, PaymentMethod.player_id == Enrollment.player_id,
         ))
         .where(
             PaymentAttempt.id == attempt_id, Enrollment.activity_id == activity_id,
-            ConfirmationRun.activity_id == activity_id,
+            or_(Payment.confirmation_run_id.is_(None), ConfirmationRun.activity_id == activity_id),
         )
     )
     row = session.execute(statement).one_or_none()
-    return InitialCharge(*row) if row is not None else None
+    return ChargeContext(*row) if row is not None else None
 
 
 class CohortMember(NamedTuple):
@@ -89,7 +89,7 @@ def read_latest_payment_sequences(session: Session, enrollment_ids: Sequence[UUI
     return {enrollment_id: sequence for enrollment_id, sequence in session.execute(statement)}
 
 
-def add_initial_collection(
+def add_charge_workflows(
     session: Session, payments: Sequence[Payment], attempts: Sequence[PaymentAttempt],
 ) -> None:
     session.add_all(sorted(payments, key=lambda payment: payment.id))

@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from time import sleep
 from typing import Literal
@@ -11,18 +11,21 @@ from app.activity.service import derive_activity_availability, lock_activity_for
 from app.data_access.accounts import find_current_account
 from app.data_access.activities import database_clock
 from app.data_access.database import DatabaseConnectionError
+from app.data_access.enrollment_status import read_enrollment_statuses
 from app.data_access.enrollments import (
     add_confirmation_run, find_enrollment, insert_held_enrollment, read_held_enrollment_ids, read_held_places,
 )
 from app.data_access.models import Activity, ConfirmationRun, Enrollment
 from app.data_access.recovery import request_recovery
-from app.modules.payment import authorize_enrollment_method, prepare_confirmation_payments
+from app.modules.payment import authorize_enrollment_method, prepare_enrollment_payments
+
+from .status import EnrollmentDetails, project_enrollment
 
 
 RejectionCode = Literal[
     "VALIDATION_ERROR", "INVALID_TOKEN", "ROLE_FORBIDDEN", "ACTIVITY_NOT_FOUND", "PAYMENT_METHOD_NOT_FOUND",
     "ENROLLMENT_ID_CONFLICT", "ALREADY_ENROLLED", "ACTIVITY_FULL", "ENROLLMENT_CLOSED",
-    "ACTIVITY_PAYMENT_PROCESSING", "ACTIVITY_CANCELLED",
+    "ACTIVITY_PAYMENT_PROCESSING", "ACTIVITY_CANCELLED", "ENROLLMENT_NOT_FOUND",
 ]
 
 
@@ -32,8 +35,12 @@ class EnrollmentRejected(Exception):
         super().__init__(code)
 
 
-class AdmissionRequiresPaymentWorkflow(Exception):
-    """Internal gate until Confirmed admission can commit its payment work."""
+def _authorize_player(session: Session, account_id: UUID) -> None:
+    account = find_current_account(session, account_id, lock=True)
+    if account is None:
+        raise EnrollmentRejected("INVALID_TOKEN")
+    if account.role != "player":
+        raise EnrollmentRejected("ROLE_FORBIDDEN")
 
 
 @dataclass(frozen=True)
@@ -57,6 +64,29 @@ class EnrollmentRecord:
 class JoinResult:
     enrollment: EnrollmentRecord
     created: bool
+    details: EnrollmentDetails = field(compare=False)
+
+
+def _owned_details(session: Session, account_id: UUID, enrollment_id: UUID) -> EnrollmentDetails:
+    rows = read_enrollment_statuses(session, account_id, enrollment_id)
+    if not rows:
+        raise EnrollmentRejected("ENROLLMENT_NOT_FOUND")
+    return project_enrollment(rows[0])
+
+
+class EnrollmentStatus:
+    def __init__(self, sessions: sessionmaker[Session]) -> None:
+        self._sessions = sessions
+
+    def list(self, account_id: UUID) -> list[EnrollmentDetails]:
+        with self._sessions() as session:
+            _authorize_player(session, account_id)
+            return [project_enrollment(facts) for facts in read_enrollment_statuses(session, account_id)]
+
+    def get(self, account_id: UUID, enrollment_id: UUID) -> EnrollmentDetails:
+        with self._sessions() as session:
+            _authorize_player(session, account_id)
+            return _owned_details(session, account_id, enrollment_id)
 
 
 def _check_admission(
@@ -76,8 +106,6 @@ def _check_admission(
         raise EnrollmentRejected("ACTIVITY_FULL")
     if already_held:
         raise EnrollmentRejected("ALREADY_ENROLLED")
-    if activity.confirmation_state == "confirmed":
-        raise AdmissionRequiresPaymentWorkflow
 
 
 def _prepare_initial_confirmation(session: Session, activity: Activity, checked_at: datetime) -> None:
@@ -91,7 +119,7 @@ def _prepare_initial_confirmation(session: Session, activity: Activity, checked_
     run = ConfirmationRun(id=uuid4(), activity_id=activity.id, state="collecting", started_at=checked_at)
     add_confirmation_run(session, run)
     session.flush()
-    prepare_confirmation_payments(
+    prepare_enrollment_payments(
         session, run_id=run.id, enrollment_ids=cohort_ids, amount_minor=activity.price_minor, created_at=checked_at,
     )
     request_recovery(session)
@@ -141,11 +169,7 @@ class EnrollmentAdmission:
     ) -> JoinResult:
         with self._sessions.begin() as session:
             activity = lock_activity_for_enrollment(session, activity_id)
-            account = find_current_account(session, account_id, lock=True)
-            if account is None:
-                raise EnrollmentRejected("INVALID_TOKEN")
-            if account.role != "player":
-                raise EnrollmentRejected("ROLE_FORBIDDEN")
+            _authorize_player(session, account_id)
 
             existing = find_enrollment(session, enrollment_id)
             if existing is not None and (existing.player_id, existing.activity_id, existing.payment_method_id) != (
@@ -155,7 +179,10 @@ class EnrollmentAdmission:
             if activity is None:
                 raise EnrollmentRejected("ACTIVITY_NOT_FOUND")
             if existing is not None:
-                return JoinResult(EnrollmentRecord.from_enrollment(existing), created=False)
+                return JoinResult(
+                    EnrollmentRecord.from_enrollment(existing), created=False,
+                    details=_owned_details(session, account_id, enrollment_id),
+                )
             if resolve_only:
                 raise EnrollmentRejected("ENROLLMENT_ID_CONFLICT")
 
@@ -168,9 +195,22 @@ class EnrollmentAdmission:
                 session, enrollment_id=enrollment_id, activity_id=activity_id, player_id=account_id,
                 payment_method_id=payment_method_id, accepted_at=checked_at,
             )
-            if count + 1 >= activity.minimum_participants:
+            if activity.confirmation_state == "confirmed":
+                # The enrollment holds the selected method and the Payment snapshots the price.
+                session.flush()
+                prepare_enrollment_payments(
+                    session, run_id=None, enrollment_ids=[enrollment.id],
+                    amount_minor=activity.price_minor, created_at=checked_at,
+                )
+                request_recovery(session)
+            elif count + 1 >= activity.minimum_participants:
                 _prepare_initial_confirmation(session, activity, checked_at)
-            return JoinResult(EnrollmentRecord.from_enrollment(enrollment), created=True)
+            # Build the response while the admission authorization and all writes share this transaction.
+            session.flush()
+            return JoinResult(
+                EnrollmentRecord.from_enrollment(enrollment), created=True,
+                details=_owned_details(session, account_id, enrollment_id),
+            )
 
 
 def expire_unconfirmed_activity(session: Session, activity: Activity) -> None:

@@ -49,20 +49,33 @@ def read_due_runs(session: Session, after: UUID | None, limit: int) -> list[Reco
 
 
 def read_recoverable_charges(session: Session, after: UUID | None, limit: int) -> list[RecoveryWork]:
-    stopped = or_(
-        ConfirmationRun.state == "compensating", Activity.confirmation_state == "cancelled",
-        Activity.enrollment_deadline_at <= func.statement_timestamp(),
-        Payment.state == "stopping", Enrollment.participation_state != "holding_place",
+    initial = Payment.confirmation_run_id.is_not(None)
+    stopped = and_(
+        initial,
+        or_(
+            ConfirmationRun.state == "compensating", Activity.confirmation_state == "cancelled",
+            Activity.enrollment_deadline_at <= func.statement_timestamp(),
+            Payment.state == "stopping", Enrollment.participation_state != "holding_place",
+        ),
     )
     statement = (
         select(PaymentAttempt.id, Activity.id, stopped)
         .join_from(PaymentAttempt, Payment, Payment.id == PaymentAttempt.payment_id)
-        .join(ConfirmationRun, ConfirmationRun.id == Payment.confirmation_run_id)
+        .outerjoin(ConfirmationRun, ConfirmationRun.id == Payment.confirmation_run_id)
         .join(Enrollment, Enrollment.id == Payment.enrollment_id)
-        .join(Activity, Activity.id == ConfirmationRun.activity_id)
+        .join(Activity, Activity.id == Enrollment.activity_id)
         .where(
-            ConfirmationRun.state.in_(("collecting", "compensating")),
-            Payment.state.in_(("queued", "collecting", "stopping")),
+            or_(
+                and_(
+                    ConfirmationRun.activity_id == Activity.id,
+                    ConfirmationRun.state.in_(("collecting", "compensating")),
+                    Payment.state.in_(("queued", "collecting", "stopping")),
+                ),
+                and_(
+                    ~initial, Activity.confirmation_state == "confirmed",
+                    Enrollment.participation_state == "holding_place", Payment.state.in_(("queued", "collecting")),
+                ),
+            ),
             or_(PaymentAttempt.state == "in_flight", and_(PaymentAttempt.state == "ready", ~stopped)),
         )
     )

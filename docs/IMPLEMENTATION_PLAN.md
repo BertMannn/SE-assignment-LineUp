@@ -95,6 +95,8 @@ P7.01 creates the original Ready attempts at the threshold. P7.02 commits In Fli
 
 P7.04 persists adjustments, reverses successful initial-cohort charges, settles compensated runs, and recovers interrupted work. Its expiry handling applies to unfinished initial confirmation runs. Provider refund support is available for the player cancellation workflow in P8.01. [P7.04 evidence](TESTING.md#p704-adjustments-and-recovery)
 
+P7.05 exposes the join and player-owned enrollment status endpoints. Confirmed late joins collect under a standalone workflow after commit, and the final-place scenario uses twenty public requests against PostgreSQL. [P7.05 evidence](TESTING.md#p705-join-and-status-api) · [Endpoint and transaction setup](DATA_ACCESS_SETUP.md#join-an-activity-and-read-enrollment-status)
+
 ## Phase 8 — Cancellation, refunds and deadlines
 
 | Task · effort · branch | Depends on | Objective, deliverables and traceability | Acceptance and required tests |

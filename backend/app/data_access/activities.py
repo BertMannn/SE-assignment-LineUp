@@ -35,8 +35,8 @@ def _with_availability(statement: Select) -> Select:
     holding_place = literal_column("'holding_place'")
     return (
         statement.add_columns(
-            func.count(Enrollment.activity_id),
-            func.statement_timestamp(type_=DateTime(timezone=True)),
+            func.count(Enrollment.activity_id).label("participant_count"),
+            func.statement_timestamp(type_=DateTime(timezone=True)).label("checked_at"),
         )
         .outerjoin_from(Activity, Enrollment, and_(
             Enrollment.activity_id == Activity.id, Enrollment.participation_state == holding_place,
@@ -59,19 +59,23 @@ def read_availability_facts(
     return [ActivityAvailabilityFacts(*row) for row in session.execute(statement)]
 
 
-def read_discovery_facts(
-    session: Session, *, sport: str | None = None, activity_id: UUID | None = None,
-) -> list[DiscoveryFacts]:
+def select_discovery_facts() -> Select:
     # Join the public facility fields into the same snapshot as the schedule and held count.
     statement = _with_availability(select(
-        Activity, Venue.id, Venue.name, Venue.location, Court.id, Court.label, Court.kind,
+        Activity, Venue.id.label("venue_id"), Venue.name.label("venue_name"), Venue.location.label("venue_location"),
+        Court.id.label("facility_court_id"), Court.label.label("court_label"), Court.kind.label("court_kind"),
     ))
-    statement = (
+    return (
         statement.join_from(Activity, Court, Activity.court_id == Court.id)
         .join_from(Court, Venue, Court.venue_id == Venue.id)
         .group_by(Court.id, Venue.id)
-        .order_by(Activity.starts_at, Activity.id)
     )
+
+
+def read_discovery_facts(
+    session: Session, *, sport: str | None = None, activity_id: UUID | None = None,
+) -> list[DiscoveryFacts]:
+    statement = select_discovery_facts().order_by(Activity.starts_at, Activity.id)
     if sport is not None:
         statement = statement.where(Activity.sport == sport)
     if activity_id is not None:

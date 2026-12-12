@@ -51,6 +51,28 @@ async def test_runtime_commit_wakes_recovery_without_waiting_for_periodic_interv
 
 
 @pytest.mark.anyio
+async def test_runtime_continues_a_full_charge_scan_without_another_commit():
+    runtime_sessions = sessionmaker()
+    loop = asyncio.get_running_loop()
+    drained = asyncio.Event()
+    passes = []
+
+    class Recovery:
+        def run_pass(self):
+            passes.append(None)
+            if len(passes) == 4:
+                loop.call_soon_threadsafe(drained.set)
+            return len(passes) in {2, 3}
+
+    async with schedule_recovery(Recovery(), runtime_sessions, interval=60):
+        assert len(passes) == 1
+        with runtime_sessions.begin() as session:
+            request_recovery(session)
+        await asyncio.wait_for(drained.wait(), timeout=2)
+    assert len(passes) == 4
+
+
+@pytest.mark.anyio
 @pytest.mark.parametrize("completion", ["commit", "rollback", "savepoint_rollback", "direct_rollback"])
 async def test_recovery_wake_requires_committed_work_in_the_outer_transaction(completion):
     runtime_sessions = sessionmaker()
