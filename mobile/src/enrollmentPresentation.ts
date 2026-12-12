@@ -26,6 +26,8 @@ export function enrollmentStatus(row: Enrollment) {
   const adjustmentText = item ? `${item.kind === 'refund' ? 'Refund' : 'Reversal'}: ${adjustment[item.status]}` : undefined;
   const notice = item?.status === 'needs_attention' ? 'The adjustment is still outstanding. Refresh to check its status.'
     : row.payment.status === 'processing' ? (item ? 'The adjustment is in progress.' : 'Payment is still processing.')
+    : row.participation_status === 'cancelled_by_player' && row.payment.status === 'pending'
+      ? 'No charge was collected for this enrollment.'
     : undefined;
   return { participation: participation[row.participation_status], payment: payment[row.payment.status], adjustmentText, notice };
 }

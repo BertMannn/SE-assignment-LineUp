@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { createEnrollmentApi, isEnrollment, isEnrollmentId } from '../src/enrollmentApi.ts';
 import { collectionNotice, enrollmentStatus } from '../src/enrollmentPresentation.ts';
 import { createEnrollmentStorage } from '../src/enrollmentStorage.ts';
-import { EnrollmentController, selectedJoinMethod, shouldPoll } from '../src/enrollments.ts';
+import { canRequestCancellation, EnrollmentController, selectedJoinMethod, shouldPoll } from '../src/enrollments.ts';
 import { SessionController } from '../src/session.ts';
 
 const uuid = n => `12345678-1234-4321-8765-${String(n).padStart(12, '0')}`;
@@ -64,6 +64,190 @@ function tick(timers) {
   const run = timers.keys().next().value;
   timers.delete(run);
   run();
+}
+
+const cancelledEnrollment = {
+  ...enrollment, ended_at: timestamp, cancellation_allowed: false, participation_status: 'cancelled_by_player',
+  activity: { ...activity, participant_count: 0, remaining_capacity: 4 },
+};
+const pendingRefund = {
+  ...cancelledEnrollment, activity: { ...cancelledEnrollment.activity, confirmation_status: 'confirmed' },
+  payment: { status: 'processing', adjustment: { kind: 'refund', status: 'requested' } },
+};
+const completedRefund = { ...pendingRefund, payment: { status: 'refunded', adjustment: { kind: 'refund', status: 'succeeded' } } };
+
+async function openCancellation(overrides = {}) {
+  const setup = fixture({ detail: async () => ok(enrollment), ...overrides });
+  setup.controller.open(intent.id);
+  setup.controller.setVisibility(true, true);
+  await settle();
+  return setup;
+}
+
+test('cancellation POST sends an empty object, checks terminal identity and classifies approved errors', async () => {
+  const api = createEnrollmentApi(origin, async (url, options) => {
+    assert.equal(url, `${origin}/api/v1/me/enrollments/${intent.id}/cancellation`);
+    assert.equal(options.method, 'POST');
+    assert.equal(options.body, '{}');
+    assert.equal(options.headers.Authorization, `Bearer ${token}`);
+    return http(200, { data: cancelledEnrollment });
+  });
+  assert.deepEqual(await api.cancel(token, intent.id), ok(cancelledEnrollment));
+  assert.deepEqual(await createEnrollmentApi(origin, async () => http(200, { data: enrollment }))
+    .cancel(token, intent.id), failed('unexpected'));
+  for (const [status, code] of [[404, 'ENROLLMENT_NOT_FOUND'], [409, 'CANCELLATION_DEADLINE_PASSED'],
+    [409, 'ACTIVITY_PAYMENT_PROCESSING'], [409, 'ENROLLMENT_NOT_CANCELLABLE'], [503, 'TEMPORARILY_UNAVAILABLE']]) {
+    const reject = createEnrollmentApi(origin, async () => http(status, { error: { code, message: 'Public error.' } }));
+    assert.deepEqual(await reject.cancel(token, intent.id), failed(code));
+  }
+});
+
+test('confirmation can be dismissed, and an ineligible or unconfirmed action cannot submit', async () => {
+  const { controller, access } = await openCancellation({ cancel: async () => assert.fail('Unexpected cancellation') });
+  assert.equal(canRequestCancellation(controller.getSnapshot()), true);
+  await controller.confirmCancellation(() => {});
+  controller.requestCancellation();
+  assert.equal(controller.getSnapshot().confirmingCancellation, intent.id);
+  controller.dismissCancellation();
+  await controller.confirmCancellation(() => {});
+  controller.setAccess({ ...access, detail: async () => ok({ ...enrollment, cancellation_allowed: false }) });
+  await settle();
+  controller.requestCancellation();
+  assert.equal(controller.getSnapshot().confirmingCancellation, undefined);
+  assert.equal(canRequestCancellation(controller.getSnapshot()), false);
+});
+
+test('duplicate taps send one cancellation, leave the held place until response, and refresh both views', async () => {
+  const response = defer();
+  let submissions = 0, discovery = 0;
+  let current = enrollment;
+  const { controller } = await openCancellation({ detail: async () => ok(current), list: async () => ok([current]),
+    cancel: async id => { assert.equal(id, intent.id); submissions++; return response.promise; } });
+  controller.requestCancellation();
+  const first = controller.confirmCancellation(() => { discovery++; });
+  controller.requestCancellation();
+  await controller.confirmCancellation(() => { discovery++; });
+  assert.equal(submissions, 1);
+  assert.equal(controller.getSnapshot().rows[0], enrollment);
+  current = cancelledEnrollment;
+  response.resolve(ok(current));
+  await first;
+  await settle();
+  assert.equal(controller.getSnapshot().rows[0], cancelledEnrollment);
+  assert.match(enrollmentStatus(cancelledEnrollment).notice, /No charge/);
+  assert.equal(discovery, 1);
+  controller.open();
+  await settle();
+  assert.deepEqual(controller.getSnapshot().rows, [cancelledEnrollment]);
+});
+
+test('an accepted paid cancellation remains Confirmed and polls its outstanding refund only in foreground', async () => {
+  let current = enrollment;
+  const { controller, timers } = await openCancellation({ detail: async () => ok(current),
+    cancel: async () => ok(current = pendingRefund) });
+  controller.requestCancellation();
+  await controller.confirmCancellation(() => {});
+  await settle();
+  assert.equal(controller.getSnapshot().rows[0].activity.confirmation_status, 'confirmed');
+  assert.equal(enrollmentStatus(pendingRefund).adjustmentText, 'Refund: Requested');
+  assert.equal(timers.size, 1);
+  controller.setVisibility(true, false);
+  assert.equal(timers.size, 0);
+  controller.setVisibility(true, true);
+  await settle();
+  current = completedRefund;
+  tick(timers);
+  await settle();
+  assert.equal(enrollmentStatus(controller.getSnapshot().rows[0]).payment, 'Refunded');
+  assert.equal(timers.size, 0);
+});
+
+for (const reason of ['CANCELLATION_DEADLINE_PASSED', 'ACTIVITY_PAYMENT_PROCESSING', 'ENROLLMENT_NOT_CANCELLABLE']) {
+  test(`stale cancellation rejection ${reason} refreshes eligibility`, async () => {
+    let current = enrollment;
+    const { controller } = await openCancellation({ detail: async () => ok(current),
+      cancel: async () => {
+        current = { ...enrollment, cancellation_allowed: false };
+        return failed(reason);
+      } });
+    controller.requestCancellation();
+    await controller.confirmCancellation(() => {});
+    await settle();
+    assert.equal(canRequestCancellation(controller.getSnapshot()), false);
+    assert.ok(controller.getSnapshot().cancellationFeedback.text);
+    assert.equal(controller.getSnapshot().rows[0], current);
+  });
+}
+
+test('lost committed response recovers the refund through GET without a second POST', async () => {
+  let current = enrollment, submissions = 0;
+  const { controller } = await openCancellation({ detail: async () => ok(current), cancel: async () => {
+    submissions++;
+    current = pendingRefund;
+    return failed('TEMPORARILY_UNAVAILABLE');
+  } });
+  controller.requestCancellation();
+  await controller.confirmCancellation(() => {});
+  await settle();
+  assert.equal(controller.getSnapshot().rows[0], pendingRefund);
+  assert.equal(controller.getSnapshot().cancellationFeedback, undefined);
+  assert.equal(submissions, 1);
+});
+
+test('an unresolved response can be explicitly retried only for the same enrollment', async () => {
+  const seen = [];
+  let current = enrollment;
+  const { controller } = await openCancellation({ detail: async () => ok(current), cancel: async id => {
+    seen.push(id);
+    return seen.length === 1 ? failed('network') : ok(current = cancelledEnrollment);
+  } });
+  controller.requestCancellation();
+  await controller.confirmCancellation(() => {});
+  await settle();
+  assert.match(controller.getSnapshot().cancellationFeedback.text, /may have been accepted/);
+  controller.requestCancellation();
+  await controller.confirmCancellation(() => {});
+  assert.deepEqual(seen, [intent.id, intent.id]);
+});
+
+test('missing enrollment removes stale details and controls after cancellation', async () => {
+  let missing = false;
+  const { controller } = await openCancellation({
+    detail: async () => missing ? failed('ENROLLMENT_NOT_FOUND') : ok(enrollment),
+    cancel: async () => { missing = true; return failed('ENROLLMENT_NOT_FOUND'); },
+  });
+  controller.requestCancellation();
+  await controller.confirmCancellation(() => {});
+  await settle();
+  assert.equal(controller.getSnapshot().rows, undefined);
+  assert.equal(canRequestCancellation(controller.getSnapshot()), false);
+  assert.match(controller.getSnapshot().error, /could not be found/);
+});
+
+for (const change of ['navigation', 'account', 'foreground']) {
+  test(`retired cancellation response cannot replace ${change} state`, async () => {
+    const response = defer();
+    let signal, discovery = 0;
+    const another = { ...enrollment, id: uuid(8) };
+    const { controller, access } = await openCancellation({
+      detail: async id => ok(id === intent.id ? enrollment : another),
+      cancel: async (_id, incoming) => { signal = incoming; return response.promise; },
+    });
+    controller.requestCancellation();
+    const running = controller.confirmCancellation(() => { discovery++; });
+    if (change === 'navigation') controller.open(another.id);
+    if (change === 'account') controller.setAccess({ ...access, owner: other });
+    if (change === 'foreground') {
+      controller.setAccess(undefined, true);
+      controller.setAccess(access);
+    }
+    response.resolve(ok(cancelledEnrollment));
+    await running;
+    await settle();
+    assert.equal(signal.aborted, change !== 'navigation');
+    assert.notEqual(controller.getSnapshot().rows?.[0], cancelledEnrollment);
+    assert.equal(discovery, change === 'navigation' ? 1 : 0);
+  });
 }
 
 test('enrollment client sends authenticated PUT, follows the owned GET paths, and retains server history order', async () => {
@@ -207,7 +391,7 @@ test('durable storage and outstanding presentation are scoped by origin, owner a
   assert.deepEqual(await storage.read(owner), [intent]);
 });
 
-test('changing session roles on revalidation hides protected enrollments', async () => {
+test('changing session roles on revalidation retires the cancellation prompt and hides protected enrollments', async () => {
   const player = { id: owner, email: 'player@example.test', role: 'player', authorized_venue_id: null };
   const manager = { ...player, role: 'venue_manager', authorized_venue_id: other };
   const storage = createEnrollmentStorage(origin, memory());
@@ -217,17 +401,47 @@ test('changing session roles on revalidation hides protected enrollments', async
   const session = new SessionController({ me: async () => ok(account) }, {
     read: async () => ({ token, expiresAt: Date.now() + 60_000 }), clear: async () => {}, write: async () => {},
   }, undefined, undefined, undefined, undefined, {
-    controller, api: { list: async () => ok([enrollment]), detail: async () => ok(enrollment) },
+    controller, api: { list: async () => ok([enrollment]), detail: async () => ok(enrollment),
+      cancel: async () => assert.fail('Manager cannot cancel an enrollment') },
   });
   await session.restore();
   await settle();
   assert.deepEqual(controller.getSnapshot().intents, [intent]);
+  controller.open(intent.id);
+  controller.setVisibility(true, true);
+  await settle();
+  controller.requestCancellation();
+  assert.equal(controller.getSnapshot().confirmingCancellation, intent.id);
   account = manager;
   session.foreground();
   assert.equal(controller.getSnapshot().intents, undefined);
   await settle();
   assert.equal(session.getSnapshot().account.role, 'venue_manager');
   assert.equal(controller.getSnapshot().rows, undefined);
+  await controller.confirmCancellation(() => {});
+  session.stop();
+});
+
+test('an expired session during cancellation clears protected state and stored credentials', async () => {
+  const player = { id: owner, email: 'player@example.test', role: 'player', authorized_venue_id: null };
+  const controller = new EnrollmentController(createEnrollmentStorage(origin, memory()), randomUUID);
+  let cleared = false;
+  const session = new SessionController({ me: async () => ok(player) }, {
+    read: async () => ({ token, expiresAt: Date.now() + 60_000 }),
+    clear: async () => { cleared = true; }, write: async () => {},
+  }, undefined, undefined, undefined, undefined, {
+    controller, api: { detail: async () => ok(enrollment), cancel: async () => failed('invalid-session') },
+  });
+  await session.restore();
+  controller.open(intent.id);
+  controller.setVisibility(true, true);
+  await settle();
+  controller.requestCancellation();
+  await controller.confirmCancellation(() => assert.fail('Signed-out data refreshed'));
+  assert.equal(cleared, true);
+  assert.equal(session.getSnapshot().kind, 'unauthenticated');
+  assert.equal(controller.getSnapshot().rows, undefined);
+  assert.equal(controller.getSnapshot().detailId, undefined);
   session.stop();
 });
 
@@ -279,7 +493,7 @@ test('active payment polling backs off after a failure, pauses offscreen and sto
   assert.equal(requests, 4);
 });
 
-test('participation, activity, payment and adjustment are independent, and cancellation actions are absent', () => {
+test('participation, activity, payment and adjustment stay independent for refunds and reversals', () => {
   const row = { ...enrollment, participation_status: 'cancelled_by_player', ended_at: timestamp,
     activity: { ...activity, confirmation_status: 'confirmed' },
     payment: { status: 'processing', adjustment: { kind: 'refund', status: 'needs_attention' } } };
@@ -293,7 +507,15 @@ test('participation, activity, payment and adjustment are independent, and cance
   assert.equal(isEnrollment({ ...row, payment: { ...row.payment, status: 'refunded' } }), false);
   assert.equal(isEnrollment({ ...row, payment: { status: 'refunded', adjustment: { kind: 'refund', status: 'succeeded' } } }), true);
   const screen = readFileSync(new URL('../src/PlayerEnrollments.tsx', import.meta.url), 'utf8');
-  assert.doesNotMatch(screen, /title="Cancel|cancellation_allowed/);
+  assert.match(screen, /Simulated payment/);
+  assert.match(screen, /Cancelling releases your place/);
+  const reversal = { ...row, participation_status: 'cancelled_by_activity', cancellation_allowed: false,
+    payment: { status: 'processing', adjustment: { kind: 'reversal', status: 'resolving' } } };
+  assert.equal(enrollmentStatus(reversal).adjustmentText, 'Reversal: Resolving');
+  assert.equal(shouldPoll(reversal), true);
+  assert.equal(enrollmentStatus({ ...reversal, payment: {
+    status: 'reversed', adjustment: { kind: 'reversal', status: 'succeeded' },
+  } }).payment, 'Reversed');
 });
 
 test('payment collection notice uses singular and plural thresholds and immediate collection for confirmed activities', () => {

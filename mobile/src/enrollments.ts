@@ -8,6 +8,7 @@ type Access = {
   join(intent: JoinIntent, signal: AbortSignal): Promise<EnrollmentResult<Enrollment>>;
   list(signal: AbortSignal): Promise<EnrollmentResult<Enrollment[]>>;
   detail(id: string, signal: AbortSignal): Promise<EnrollmentResult<Enrollment>>;
+  cancel(id: string, signal: AbortSignal): Promise<EnrollmentResult<Enrollment>>;
 };
 type Timer = (delay: number, run: () => void) => () => void;
 export type EnrollmentView = {
@@ -18,11 +19,23 @@ export type EnrollmentView = {
   rows?: Enrollment[];
   loading: boolean;
   error?: string;
+  confirmingCancellation?: string;
+  cancelling?: string;
+  cancellationFeedback?: { text: string; uncertain?: boolean };
 };
 
 const initialView = (): EnrollmentView => ({ busy: false, loading: false });
 const storageError = 'Unable to access saved join requests. Retry before joining.';
 const uncertain = 'The join outcome is unknown. Check the original request or retry it with the same payment method.';
+const uncertainCancellation = 'Cancellation may have been accepted. Check the current enrollment before retrying.';
+const cancellationRejections: Partial<Record<EnrollmentFailure, string>> = {
+  CANCELLATION_DEADLINE_PASSED: 'The cancellation deadline has passed.',
+  ACTIVITY_PAYMENT_PROCESSING: 'Cancellation is unavailable during initial payment processing.',
+  ENROLLMENT_NOT_CANCELLABLE: 'This enrollment can no longer be cancelled.',
+  ENROLLMENT_NOT_FOUND: 'This enrollment is unavailable.',
+  VALIDATION_ERROR: 'The cancellation request was invalid.',
+  MALFORMED_JSON: 'The cancellation request was invalid.',
+};
 const knownRejections = new Set<EnrollmentFailure>([
   'ACTIVITY_NOT_FOUND', 'PAYMENT_METHOD_NOT_FOUND', 'ENROLLMENT_ID_CONFLICT', 'ALREADY_ENROLLED', 'ACTIVITY_FULL',
   'ENROLLMENT_CLOSED', 'ACTIVITY_PAYMENT_PROCESSING', 'ACTIVITY_CANCELLED', 'VALIDATION_ERROR', 'MALFORMED_JSON',
@@ -57,6 +70,11 @@ export function shouldPoll(row: Enrollment): boolean {
     row.activity.confirmation_status === 'payment_processing');
 }
 
+export function canRequestCancellation(view: EnrollmentView): boolean {
+  return Boolean(view.detailId && !view.cancelling && !view.loading && !view.error &&
+    view.rows?.some(row => row.id === view.detailId && row.cancellation_allowed));
+}
+
 export class EnrollmentController {
   private access?: Access;
   private owner?: string;
@@ -65,6 +83,7 @@ export class EnrollmentController {
   private view = initialView();
   private statusRequest?: AbortController;
   private joinRequest?: AbortController;
+  private cancellationRequest?: AbortController;
   private cancelTimer?: () => void;
   private failures = 0;
   private listeners = new Set<() => void>();
@@ -94,12 +113,16 @@ export class EnrollmentController {
     this.cancelStatus();
     this.joinRequest?.abort();
     this.joinRequest = undefined;
+    this.cancellationRequest?.abort();
+    this.cancellationRequest = undefined;
     this.access = access;
     const sameOwner = access ? this.owner === access.owner : retain;
     const detailId = sameOwner ? this.view.detailId : undefined;
+    const cancellationFeedback = detailId && (this.view.cancelling === detailId || this.view.cancellationFeedback?.uncertain)
+      ? { text: uncertainCancellation, uncertain: true } : undefined;
     this.owner = access?.owner ?? (retain ? this.owner : undefined);
     this.view = initialView();
-    this.update({ detailId });
+    this.update({ detailId, cancellationFeedback });
     if (access) {
       void this.loadIntents();
       if (this.visible && this.foreground) void this.refresh();
@@ -121,14 +144,15 @@ export class EnrollmentController {
     this.foreground = foreground;
     if (!visible || !foreground) {
       this.cancelStatus();
-      this.update({ loading: false });
+      this.update({ loading: false, confirmingCancellation: undefined });
     } else {
       void this.refresh();
     }
   }
   open(id?: string) {
     this.cancelStatus();
-    this.update({ detailId: id, rows: undefined, error: undefined, loading: false });
+    this.update({ detailId: id, rows: undefined, error: undefined, loading: false,
+      confirmingCancellation: undefined, cancellationFeedback: undefined });
     void this.refresh();
   }
   private cancelStatus() {
@@ -140,7 +164,8 @@ export class EnrollmentController {
   }
   async refresh(manual = true) {
     const access = this.access;
-    if (!access || !this.visible || !this.foreground || this.statusRequest) return;
+    if (!access || !this.visible || !this.foreground || this.statusRequest ||
+        (this.view.cancelling && this.view.cancelling === this.view.detailId)) return;
     this.cancelTimer?.();
     if (manual) this.failures = 0;
     const request = new AbortController();
@@ -151,17 +176,60 @@ export class EnrollmentController {
     if (this.statusRequest !== request) return;
     this.statusRequest = undefined;
     if (result.ok) {
-      this.failures = 0;
-      this.update({ loading: false, rows: Array.isArray(result.data) ? result.data : [result.data] });
+      const rows = Array.isArray(result.data) ? result.data : [result.data];
+      const current = rows.find(row => row.id === id);
+      this.failures = this.view.cancellationFeedback?.uncertain && current?.participation_status === 'holding_place'
+        ? this.failures + 1 : 0;
+      this.update({ loading: false, rows,
+        confirmingCancellation: current?.cancellation_allowed ? this.view.confirmingCancellation : undefined,
+        cancellationFeedback: this.view.cancellationFeedback?.uncertain && current &&
+          current.participation_status !== 'holding_place' ? undefined : this.view.cancellationFeedback });
     } else {
       this.failures++;
-      this.update({ loading: false, error: messages[result.reason] ?? 'Unable to refresh enrollments. Try again.' });
+      this.update({ loading: false, confirmingCancellation: undefined,
+        ...(result.reason === 'ENROLLMENT_NOT_FOUND' ? { rows: undefined, cancellationFeedback: undefined } : {}),
+        error: messages[result.reason] ?? 'Unable to refresh enrollments. Try again.' });
     }
-    if (this.view.rows?.some(shouldPoll) && this.failures < 5 &&
+    if ((this.view.rows?.some(shouldPoll) || this.view.cancellationFeedback?.uncertain) && this.failures < 5 &&
         (result.ok || !knownRejections.has(result.reason) && result.reason !== 'ENROLLMENT_NOT_FOUND' &&
           result.reason !== 'ROLE_FORBIDDEN' && result.reason !== 'invalid-session')) {
       this.cancelTimer = this.timer(Math.min(30_000, 3_000 * 2 ** this.failures), () => void this.refresh(false));
     }
+  }
+  requestCancellation() {
+    if (this.access && this.visible && this.foreground && canRequestCancellation(this.view)) {
+      this.update({ confirmingCancellation: this.view.detailId });
+    }
+  }
+  dismissCancellation() {
+    this.update({ confirmingCancellation: undefined });
+  }
+  async confirmCancellation(refreshDiscovery: () => void) {
+    const access = this.access;
+    const id = this.view.confirmingCancellation;
+    if (!access || !id || id !== this.view.detailId || !this.visible || !this.foreground ||
+        !canRequestCancellation(this.view)) return;
+    const request = new AbortController();
+    this.cancellationRequest = request;
+    this.cancelStatus();
+    this.update({ cancelling: id, confirmingCancellation: undefined, cancellationFeedback: undefined });
+    const result = await access.cancel(id, request.signal);
+    if (this.cancellationRequest !== request) return;
+    this.cancellationRequest = undefined;
+    this.cancelStatus();
+    if (this.view.detailId === id) {
+      if (result.ok) {
+        this.update({ rows: [result.data], cancelling: undefined, loading: false });
+      } else {
+        const text = cancellationRejections[result.reason];
+        this.update({ cancelling: undefined, loading: false, rows: undefined,
+          cancellationFeedback: { text: text ?? uncertainCancellation, uncertain: !text } });
+      }
+    } else {
+      this.update({ cancelling: undefined, loading: false });
+    }
+    refreshDiscovery();
+    void this.refresh();
   }
   async join(activity: Activity, methods: MethodsView | null, stale: (method?: boolean) => void) {
     const methodId = selectedJoinMethod(activity, methods);

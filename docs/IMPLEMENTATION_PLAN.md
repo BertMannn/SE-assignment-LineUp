@@ -109,6 +109,8 @@ P7.06 connects Discover and My Games to those endpoints. The mobile app persists
 
 P8.01 implements the backend cancellation and refund part of UC-06 and extends FR-41 coverage to collection interrupted by cancellation. P8.02 completes backend activity expiry, integrates it into publication and the existing recovery pass, and verifies deadline races for enrollment, confirmation and cancellation. P8.03 covers mobile cancellation and the complete HTTPS demo. [P8.01 evidence](TESTING.md#p801-player-cancellation-and-refund) · [P8.02 evidence](TESTING.md#p802-expiry-and-deadline-races)
 
+P8.03 mobile cancellation and response-loss recovery have automated coverage. The isolated HTTPS host checks and physical iPhone core walkthrough passed. Table Tennis passed at UI and ledger level with one refund, while independent evidence of the response received by the iPhone is unavailable. Physical Android and fresh hosted CI remain outstanding. [P8.03 evidence](TESTING.md#p803-mobile-cancellation-and-core-smoke) · [Physical iPhone results](P803_DEVICE_CHECK.md#physical-iphone-results)
+
 ## Phase 9 — Optional features and final verification
 
 Run P9.01 before optional work. Select Should-have tasks according to time and verified Must-have coverage. Select Could-have work only after the remaining Must-have risks are closed.
