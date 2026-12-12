@@ -10,7 +10,7 @@ from .authentication.tokens import AccessTokens
 from .config import ConfigurationError, load_settings
 from .data_access.database import create_database_engine, create_session_factory
 from .enrollment.recovery import EnrollmentRecovery
-from .enrollment.service import EnrollmentAdmission, EnrollmentStatus
+from .enrollment.service import EnrollmentAdmission, EnrollmentCancellation, EnrollmentStatus
 from .integrations.payment_provider import SimulatedPaymentProvider
 from .modules.deadline_scheduler import bound_recovery_transactions, schedule_recovery
 from .modules.payment import Payment
@@ -28,6 +28,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.activity_publication = None
     app.state.enrollment_admission = None
     app.state.enrollment_status = None
+    app.state.enrollment_cancellation = None
     app.state.payment = None
     engine = None
     try:
@@ -46,6 +47,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
                 app.state.activity_publication = ActivityPublication(sessions)
                 app.state.enrollment_admission = EnrollmentAdmission(sessions)
                 app.state.enrollment_status = EnrollmentStatus(sessions)
+                app.state.enrollment_cancellation = EnrollmentCancellation(sessions)
                 app.state.payment = Payment(sessions, SimulatedPaymentProvider(sessions))
 
                 recovery_sessions = create_session_factory(engine)
@@ -57,6 +59,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         if engine is not None:
             engine.dispose()
         del app.state.payment
+        del app.state.enrollment_cancellation
         del app.state.enrollment_status
         del app.state.enrollment_admission
         del app.state.activity_publication

@@ -12,6 +12,12 @@ def find_enrollment(session: Session, enrollment_id: UUID) -> Enrollment | None:
     return session.get(Enrollment, enrollment_id)
 
 
+def find_owned_enrollment_activity(session: Session, enrollment_id: UUID, player_id: UUID) -> UUID | None:
+    return session.scalar(select(Enrollment.activity_id).where(
+        Enrollment.id == enrollment_id, Enrollment.player_id == player_id,
+    ))
+
+
 def read_held_places(session: Session, activity_id: UUID, player_id: UUID) -> tuple[int, bool]:
     held = func.count()
     statement = select(held, held.filter(Enrollment.player_id == player_id)).where(

@@ -50,7 +50,7 @@ def read_due_runs(session: Session, after: UUID | None, limit: int) -> list[Reco
 
 def read_recoverable_charges(session: Session, after: UUID | None, limit: int) -> list[RecoveryWork]:
     initial = Payment.confirmation_run_id.is_not(None)
-    stopped = and_(
+    stopped_initial = and_(
         initial,
         or_(
             ConfirmationRun.state == "compensating", Activity.confirmation_state == "cancelled",
@@ -58,6 +58,10 @@ def read_recoverable_charges(session: Session, after: UUID | None, limit: int) -
             Payment.state == "stopping", Enrollment.participation_state != "holding_place",
         ),
     )
+    stopped_late = and_(
+        ~initial, Enrollment.participation_state == "cancelled_by_player", Payment.state == "stopping",
+    )
+    stopped = or_(stopped_initial, stopped_late)
     statement = (
         select(PaymentAttempt.id, Activity.id, stopped)
         .join_from(PaymentAttempt, Payment, Payment.id == PaymentAttempt.payment_id)
@@ -73,7 +77,10 @@ def read_recoverable_charges(session: Session, after: UUID | None, limit: int) -
                 ),
                 and_(
                     ~initial, Activity.confirmation_state == "confirmed",
-                    Enrollment.participation_state == "holding_place", Payment.state.in_(("queued", "collecting")),
+                    or_(
+                        stopped_late,
+                        and_(Enrollment.participation_state == "holding_place", Payment.state.in_(("queued", "collecting"))),
+                    ),
                 ),
             ),
             or_(PaymentAttempt.state == "in_flight", and_(PaymentAttempt.state == "ready", ~stopped)),
@@ -90,6 +97,20 @@ def read_recoverable_reversals(session: Session, after: UUID | None, limit: int)
         .join(ConfirmationRun, ConfirmationRun.id == Payment.confirmation_run_id)
         .where(
             ConfirmationRun.state == "compensating", PaymentAdjustment.kind == "reversal",
+            PaymentAdjustment.state.in_(("requested", "resolving")),
+        )
+    )
+    return _batch(session, statement, PaymentAdjustment.id, after, limit)
+
+
+def read_recoverable_refunds(session: Session, after: UUID | None, limit: int) -> list[RecoveryWork]:
+    statement = (
+        select(PaymentAdjustment.id, Enrollment.activity_id)
+        .join(PaymentAttempt, PaymentAttempt.id == PaymentAdjustment.charge_attempt_id)
+        .join(Payment, Payment.id == PaymentAttempt.payment_id)
+        .join(Enrollment, Enrollment.id == Payment.enrollment_id)
+        .where(
+            Enrollment.participation_state == "cancelled_by_player", PaymentAdjustment.kind == "refund",
             PaymentAdjustment.state.in_(("requested", "resolving")),
         )
     )
