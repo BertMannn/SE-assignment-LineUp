@@ -60,7 +60,7 @@ async def schedule_recovery(
             except TimeoutError:
                 pass
             wake.clear()
-            # One wake may represent several commits. Sweep the remaining charge pages before sleeping.
+            # One wake may represent several commits. Sweep remaining expiry and charge pages before sleeping.
             while not stopping and await run_pass():
                 pass
 

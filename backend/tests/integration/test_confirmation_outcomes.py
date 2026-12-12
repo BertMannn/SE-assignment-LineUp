@@ -376,14 +376,13 @@ def test_all_successful_charges_are_retained_when_the_deadline_prevents_confirma
     with postgres_sessions() as session:
         activity_row = session.get_one(Activity, activity)
         run = run_for(session, activity)
-        expected_activity_state = "cancelled" if cutoff_case == "already_cancelled" else "payment_processing"
-        assert activity_row.confirmation_state == expected_activity_state
+        assert activity_row.confirmation_state == "cancelled"
         assert (run.state, run.failure_reason, run.settled_at) == ("compensating", "deadline_expired", None)
         for member, result in [(first, first_result), (last, last_result)]:
             attempt, = attempts_for(session, member)
             assert (attempt.state, attempt.provider_reference) == ("succeeded", result.operation_key)
             assert session.get_one(Payment, member.payment_id).state == "succeeded"
-            assert session.get_one(Enrollment, member.join.identity).participation_state == "holding_place"
+            assert session.get_one(Enrollment, member.join.identity).participation_state == "cancelled_by_activity"
         last_attempt, = attempts_for(session, last)
         assert last_attempt.resolved_at >= activity_row.enrollment_deadline_at
         assert last_result.decided_at < last_attempt.resolved_at
@@ -404,7 +403,7 @@ def test_workflow_state_alone_cannot_confirm_without_a_successful_attempt(
 
 
 @pytest.mark.parametrize("ordinal", [1, 2])
-def test_stopped_resolution_suppresses_an_uncertain_attempt_without_releasing_enrollment(
+def test_stopped_resolution_suppresses_an_uncertain_attempt_and_expires_enrollment(
     make_cohort, migrated_database, postgres_sessions, ordinal,
 ):
     activity, (member,) = make_cohort(1)
@@ -434,9 +433,11 @@ def test_stopped_resolution_suppresses_an_uncertain_attempt_without_releasing_en
         assert attempts[-1].id == unresolved
         assert session.get_one(Payment, member.payment_id).state == "stopped"
         enrollment = session.get_one(Enrollment, member.join.identity)
-        assert (enrollment.participation_state, enrollment.ended_at) == ("holding_place", None)
+        assert enrollment.participation_state == "cancelled_by_activity"
+        assert enrollment.ended_at is not None
         run = run_for(session, activity)
-        assert (run.state, run.failure_reason, run.settled_at) == ("compensating", "deadline_expired", None)
+        assert (run.state, run.failure_reason) == ("unsuccessful", "deadline_expired")
+        assert run.settled_at is not None
     assert len(ledger_rows(migrated_database)) == ordinal
 
 
@@ -464,7 +465,7 @@ def test_expiry_preserves_remaining_in_flight_work_and_records_late_definitive_d
         late_decline, = attempts_for(session, declined)
         assert late_decline.state == "declined"
         assert session.get_one(Payment, declined.payment_id).state == "stopped"
-        assert session.get_one(Enrollment, declined.join.identity).participation_state == "holding_place"
+        assert session.get_one(Enrollment, declined.join.identity).participation_state == "cancelled_by_activity"
         success, = attempts_for(session, paid)
         assert success.provider_reference == paid_result.operation_key
         assert run_for(session, activity).settled_at is None

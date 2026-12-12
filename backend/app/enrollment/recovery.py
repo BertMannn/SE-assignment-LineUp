@@ -6,9 +6,11 @@ from uuid import UUID
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session, sessionmaker
 
+from app.activity.service import lock_activity_for_enrollment
 from app.data_access.database import DatabaseConnectionError
 from app.data_access.recovery import (
-    RecoveryWork, read_due_runs, read_recoverable_charges, read_recoverable_refunds, read_recoverable_reversals,
+    RecoveryWork, read_due_activities, read_due_runs, read_recoverable_charges, read_recoverable_refunds,
+    read_recoverable_reversals,
 )
 from app.modules.payment import (
     AdjustmentStateRejected, ChargeDispatchRejected, ChargeOutcomeRejected, OperationPayloadConflict,
@@ -17,6 +19,7 @@ from app.modules.payment import (
 
 from .compensation import EnrollmentCompensation
 from .confirmation import EnrollmentConfirmation
+from .service import expire_unconfirmed_activity
 
 
 logger = logging.getLogger(__name__)
@@ -35,15 +38,16 @@ class EnrollmentRecovery:
         self._pass_lock = Lock()
 
     def run_pass(self) -> bool:
-        """Recover one bounded batch per queue and report whether the charge scan has another page."""
+        """Recover one bounded batch per queue and report whether expiry or charges may have another page."""
         if not self._pass_lock.acquire(blocking=False):
             return False
         try:
+            more_expiry = self._process(read_due_activities, lambda work: self._expire_activity(work.activity_id))
             self._process(read_due_runs, lambda work: self._compensation.advance_run(work.activity_id, work.id))
             more_charges = self._process(read_recoverable_charges, self._recover_charge)
             self._process(read_recoverable_reversals, lambda work: self._compensation.reverse(work.activity_id, work.id))
             self._process(read_recoverable_refunds, lambda work: self._compensation.refund(work.activity_id, work.id))
-            return more_charges
+            return more_expiry or more_charges
         finally:
             self._pass_lock.release()
 
@@ -82,3 +86,9 @@ class EnrollmentRecovery:
             self._confirmation.resolve_stopped(work.activity_id, work.id)
         else:
             self._confirmation.collect(work.activity_id, work.id)
+
+    def _expire_activity(self, activity_id: UUID) -> None:
+        with self._sessions.begin() as session:
+            activity = lock_activity_for_enrollment(session, activity_id)
+            if activity is not None:
+                expire_unconfirmed_activity(session, activity)

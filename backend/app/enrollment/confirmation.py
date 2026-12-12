@@ -11,6 +11,7 @@ from app.data_access.recovery import request_recovery
 from app.modules.payment import ChargeOutcomeRejected, ChargeResult, Payment, request_adjustments
 
 from .charge_dispatch import EnrollmentChargeDispatch
+from .compensation import advance_compensation
 
 
 class EnrollmentConfirmation:
@@ -88,11 +89,13 @@ class EnrollmentConfirmation:
                 session, charge, result, checked_at=checked_at, collection_authorized=collection_authorized,
             )
 
+            if expired:
+                advance_compensation(session, activity, run, expiry_checked_at=checked_at)
+                request_recovery(session)
+                return None
+
             if run.state == "collecting":
-                if expired:
-                    run.state = "compensating"
-                    run.failure_reason = "deadline_expired"
-                elif all(member.payment.state in {"succeeded", "failed"} for member in cohort):
+                if all(member.payment.state in {"succeeded", "failed"} for member in cohort):
                     # The cohort includes the same ORM objects as the result just applied.
                     if any(member.payment.state == "failed" for member in cohort):
                         run.state = "compensating"

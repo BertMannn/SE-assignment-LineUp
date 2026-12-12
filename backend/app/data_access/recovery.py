@@ -30,19 +30,28 @@ def _batch(session: Session, statement: Select, identity, after: UUID | None, li
     return [RecoveryWork(*row) for row in session.execute(statement.order_by(identity).limit(limit))]
 
 
+def read_due_activities(session: Session, after: UUID | None, limit: int) -> list[RecoveryWork]:
+    # Earlier publication could release the court while leaving held enrollments behind.
+    has_held_places = select(Enrollment.id).where(
+        Enrollment.activity_id == Activity.id, Enrollment.participation_state == "holding_place",
+    ).exists()
+    statement = select(Activity.id, Activity.id).where(
+        Activity.enrollment_deadline_at <= func.statement_timestamp(),
+        or_(
+            Activity.confirmation_state.in_(("pending", "payment_processing")),
+            and_(Activity.confirmation_state == "cancelled", has_held_places),
+        ),
+    )
+    return _batch(session, statement, Activity.id, after, limit)
+
+
 def read_due_runs(session: Session, after: UUID | None, limit: int) -> list[RecoveryWork]:
     statement = (
         select(ConfirmationRun.id, ConfirmationRun.activity_id)
         .join(Activity, Activity.id == ConfirmationRun.activity_id)
         .where(or_(
             ConfirmationRun.state == "compensating",
-            and_(
-                ConfirmationRun.state == "collecting",
-                or_(
-                    Activity.confirmation_state == "cancelled",
-                    Activity.enrollment_deadline_at <= func.statement_timestamp(),
-                ),
-            ),
+            and_(ConfirmationRun.state == "collecting", Activity.confirmation_state == "cancelled"),
         ))
     )
     return _batch(session, statement, ConfirmationRun.id, after, limit)

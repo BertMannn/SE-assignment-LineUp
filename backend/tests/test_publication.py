@@ -88,14 +88,23 @@ def test_batch_availability_rejects_naive_reference_before_querying(activity_ids
 def test_enrollment_expiry_transition_at_database_cutoff(state, deadline_offset, expected, monkeypatch) -> None:
     session = Mock()
     clock = Mock(return_value=NOW)
+    held = [Mock(participation_state="holding_place", ended_at=None)]
     monkeypatch.setattr(enrollment, "database_clock", clock)
+    monkeypatch.setattr(enrollment, "find_unsettled_run", Mock(return_value=None))
+    monkeypatch.setattr("app.enrollment.compensation.read_held_enrollments", Mock(return_value=held))
     activity = Activity(
         confirmation_state=state,
         enrollment_deadline_at=NOW + timedelta(microseconds=deadline_offset),
     )
     enrollment.expire_unconfirmed_activity(session, activity)
     assert activity.confirmation_state == expected
-    if state in {"pending", "payment_processing"}:
+    if state != "confirmed":
         clock.assert_called_once_with(session)
     else:
         clock.assert_not_called()
+    if expected == "cancelled":
+        assert held[0].participation_state == "cancelled_by_activity"
+        assert held[0].ended_at == NOW
+    else:
+        assert held[0].participation_state == "holding_place"
+        assert held[0].ended_at is None

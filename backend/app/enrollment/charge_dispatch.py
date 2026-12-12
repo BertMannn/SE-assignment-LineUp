@@ -7,6 +7,8 @@ from app.data_access.activities import database_clock
 from app.data_access.payments import read_charge
 from app.modules.payment import ChargeDispatchRejected, ChargeRequest, ChargeResult, Payment
 
+from .compensation import advance_compensation
+
 
 class EnrollmentChargeDispatch:
     def __init__(self, sessions: sessionmaker[Session], payment: Payment) -> None:
@@ -47,7 +49,10 @@ class EnrollmentChargeDispatch:
                     or charge.payment.state == "stopping" or not held
                 ):
                     raise ChargeDispatchRejected("Initial collection has no stop decision")
-                return self._payment.prepare_stopped_charge_resolution(charge)
+                request = self._payment.prepare_stopped_charge_resolution(charge)
+                if closed or activity.confirmation_state == "cancelled":
+                    advance_compensation(session, activity, charge.run, expiry_checked_at=checked_at)
+                return request
             if (
                 closed or activity.confirmation_state != "payment_processing" or charge.run.state != "collecting"
                 or not held

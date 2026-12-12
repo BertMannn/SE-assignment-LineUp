@@ -271,7 +271,10 @@ def test_stopped_resolution_can_suppress_a_prepared_charge_before_delayed_submis
             release.set()
         assert delayed.result(timeout=10) == suppressed
     assert suppressed.outcome == "suppressed"
-    assert_in_flight(postgres_sessions, cohort)
+    with postgres_sessions() as session:
+        assert session.get_one(Activity, cohort.activity_id).confirmation_state == "cancelled"
+        assert session.get_one(PaymentAttempt, cohort.attempt_id).state == "in_flight"
+        assert session.get_one(Payment, cohort.payment_id).state == "stopping"
     row, = ledger_rows(migrated_database)
     assert row.outcome == "suppressed"
 

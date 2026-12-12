@@ -14,7 +14,7 @@ from app.data_access.adjustments import read_cancellation_charges
 from app.data_access.database import DatabaseConnectionError
 from app.data_access.enrollment_status import read_enrollment_statuses
 from app.data_access.enrollments import (
-    add_confirmation_run, find_enrollment, find_owned_enrollment_activity, insert_held_enrollment,
+    add_confirmation_run, find_enrollment, find_owned_enrollment_activity, find_unsettled_run, insert_held_enrollment,
     read_held_enrollment_ids, read_held_places,
 )
 from app.data_access.models import Activity, ConfirmationRun, Enrollment
@@ -23,6 +23,7 @@ from app.modules.payment import (
     authorize_enrollment_method, prepare_enrollment_payments, request_adjustments, stop_collection,
 )
 
+from .compensation import advance_compensation, release_expired_places
 from .status import EnrollmentDetails, project_enrollment
 
 
@@ -275,7 +276,15 @@ class EnrollmentAdmission:
 
 def expire_unconfirmed_activity(session: Session, activity: Activity) -> None:
     """Apply the expiry transition to a freshly read, locked activity."""
-    if (activity.confirmation_state in {"pending", "payment_processing"}
-            and activity.enrollment_deadline_at <= database_clock(session)):
-        # P8.02 adds the enrollment and payment effects to this transaction.
-        activity.confirmation_state = "cancelled"
+    if activity.confirmation_state == "confirmed":
+        return
+    checked_at = database_clock(session)
+    if checked_at < activity.enrollment_deadline_at:
+        return
+    if activity.confirmation_state in {"payment_processing", "cancelled"}:
+        run = find_unsettled_run(session, activity.id)
+        if run is not None:
+            advance_compensation(session, activity, run, expiry_checked_at=checked_at)
+            request_recovery(session)
+            return
+    release_expired_places(session, activity, checked_at)
