@@ -36,7 +36,7 @@ P3.02 uses PyJWT without optional extras for HS256, which needs no additional ru
 
 | Stable Expo SDK | Expo package | Minimum Node on the 22 line | Pinned Node | React Native | React | TypeScript | React types |
 |---|---|---|---|---|---|---|---|
-| 58 | 58.1.2 | 22.13.x | 22.23.5 | 0.88.2 | 19.3.0 | 6.0.3 | 19.3.0 |
+| 58 | 58.1.3 | 22.13.x | 22.23.5 | 0.88.2 | 19.3.0 | 6.0.3 | 19.3.0 |
 
 Expo's SDK matrix specifies React Native 0.88, React 19.3.0, iOS 16.4 or newer, and Android 7 or newer. P2.01 established the dependency baseline from Expo's SDK 58 TypeScript template. The P5.01 maintenance update aligns the Expo and React Native patches with the SDK 58 compatibility check. Node 22.23.5 is a released LTS patch on the supported Node line. [Expo SDK matrix](https://docs.expo.dev/versions/v58.0.0/#each-expo-sdk-version-depends-on-a-react-native-version) · [SDK 58 TypeScript template](https://github.com/expo/expo/blob/sdk-58/templates/expo-template-blank-typescript/package.json) · [Node.js 22.23.5 release](https://nodejs.org/en/blog/release/v22.23.5/)
 
