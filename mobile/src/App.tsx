@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type ComponentRef } from 'react';
 import { fetch } from 'expo/fetch';
+import { randomUUID } from 'expo-crypto';
 import * as SecureStore from 'expo-secure-store';
 import {
   ActivityIndicator,
@@ -18,9 +19,13 @@ import { AuthForm } from './AuthForm';
 import { createAuthApi } from './authApi';
 import { readApiConfig } from './config';
 import { createDiscoveryApi } from './discoveryApi';
+import { createEnrollmentApi, type JoinIntent } from './enrollmentApi';
+import { EnrollmentController } from './enrollments';
+import { createEnrollmentStorage } from './enrollmentStorage';
 import { probeHealth, type HealthResult } from './health';
 import { ManagerVenue } from './ManagerVenue';
 import { PlayerDiscovery } from './PlayerDiscovery';
+import { JoinActivity, MyGames } from './PlayerEnrollments';
 import type { MethodsView } from './paymentMethods';
 import { createPaymentMethodsApi } from './paymentMethodsApi';
 import { createPublicationApi } from './publicationApi';
@@ -29,18 +34,20 @@ import { createSessionStorage } from './sessionStorage';
 
 const config = readApiConfig();
 const origin = config.kind === 'ready' ? config.origin : undefined;
-const storage = createSessionStorage(origin, {
+const secure = {
   get: SecureStore.getItemAsync,
-  set: (key, value) => SecureStore.setItemAsync(key, value, {
+  set: (key: string, value: string) => SecureStore.setItemAsync(key, value, {
     keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
   }),
   remove: SecureStore.deleteItemAsync,
-});
+};
+const storage = createSessionStorage(origin, secure);
+const enrollments = new EnrollmentController(createEnrollmentStorage(origin, secure), randomUUID);
 const controller = new SessionController(
   createAuthApi(origin, fetch), storage, undefined, createPublicationApi(origin, fetch), createDiscoveryApi(origin, fetch),
-  createPaymentMethodsApi(origin, fetch),
+  createPaymentMethodsApi(origin, fetch), { controller: enrollments, api: createEnrollmentApi(origin, fetch) },
 );
-type Tab = 'home' | 'account' | 'health' | 'methods';
+type Tab = 'home' | 'account' | 'health' | 'methods' | 'games';
 
 function healthMessage(result: HealthResult): string {
   switch (result.kind) {
@@ -61,16 +68,23 @@ export default function App() {
   const state = useSyncExternalStore(controller.subscribe, controller.getSnapshot);
   const discovery = useSyncExternalStore(controller.discovery.subscribe, controller.discovery.getSnapshot);
   const methods = useSyncExternalStore(controller.paymentMethods.subscribe, controller.paymentMethods.getSnapshot);
+  const enrollment = useSyncExternalStore(enrollments.subscribe, enrollments.getSnapshot);
   const healthContent = useHealth();
   const role = navigationFor(state);
   const [tab, setTab] = useState<Tab>('home');
-  const [foreground, setForeground] = useState(AppState.currentState !== 'background');
+  const [foreground, setForeground] = useState(
+    AppState.currentState !== 'background' && AppState.currentState !== 'inactive',
+  );
+  const [methodsBack, setMethodsBack] = useState<'home' | 'account'>('account');
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const homeTitle = role === 'player' ? 'Discover' : role === 'venue_manager' ? 'Venue' : 'Sign in';
   const tabs: { id: Tab; label: string }[] = [{ id: 'home', label: homeTitle }];
+  if (role === 'player') tabs.push({ id: 'games', label: 'My Games' });
   if (role) tabs.push({ id: 'account', label: 'Account' });
   tabs.push({ id: 'health', label: 'Backend health' });
-  const selectedTab = (tab === 'account' && !role) || (tab === 'methods' && role !== 'player') ? 'home' : tab;
+  const selectedTab = (tab === 'account' && !role) || ((tab === 'methods' || tab === 'games') && role !== 'player') ? 'home' : tab;
+  const selectedTabRef = useRef(selectedTab);
+  selectedTabRef.current = selectedTab;
   const navigationTab = selectedTab === 'methods' ? 'account' : selectedTab;
   const submitting = state.kind === 'authenticating';
   const discoveryPage = discovery?.page.kind === 'detail' ? discovery.page.id : discovery?.page.kind;
@@ -81,14 +95,16 @@ export default function App() {
       if (next === 'active') {
         controller.foreground();
         setForeground(true);
-      } else if (next === 'background') {
+      } else {
         controller.discovery.setFocused(false);
         controller.paymentMethods.setFocused(false);
+        enrollments.setVisibility(false, false);
         setForeground(false);
       }
     });
     return () => {
       subscription.remove();
+      enrollments.setVisibility(false, false);
       controller.stop();
     };
   }, [controller]);
@@ -98,12 +114,21 @@ export default function App() {
   }, [tab, foreground]);
 
   useEffect(() => {
-    controller.paymentMethods.setFocused(tab === 'methods' && foreground);
+    controller.paymentMethods.setFocused(foreground && (tab === 'methods' ||
+      tab === 'home' && discovery?.page.kind === 'detail'));
     if (tab === 'methods') scroll.current?.scrollTo({ y: 0, animated: false });
-  }, [tab, foreground]);
+  }, [tab, foreground, discovery?.page.kind]);
 
   useEffect(() => {
-    if (tab === 'methods' && (state.kind === 'unauthenticated' || role === 'venue_manager')) setTab('home');
+    enrollments.setVisibility(selectedTab === 'games', foreground);
+  }, [selectedTab, foreground]);
+
+  useEffect(() => {
+    if (selectedTab === 'games') scroll.current?.scrollTo({ y: 0, animated: false });
+  }, [selectedTab, enrollment.detailId]);
+
+  useEffect(() => {
+    if ((tab === 'methods' || tab === 'games') && (state.kind === 'unauthenticated' || role === 'venue_manager')) setTab('home');
   }, [tab, role, state.kind]);
 
   useEffect(() => {
@@ -113,6 +138,24 @@ export default function App() {
   const signOut = () => {
     setTab('home');
     void controller.logout();
+  };
+  const refreshRejected = (method?: boolean) => {
+    if (method) {
+      controller.paymentMethods.clearProtectedData();
+      void controller.paymentMethods.refresh();
+    } else {
+      void controller.discovery.refresh();
+    }
+  };
+  const goToEnrollment = (result: unknown) => {
+    if (result && selectedTabRef.current === 'home') setTab('games');
+  };
+  const recover = (intent: JoinIntent, retry: boolean) => {
+    void enrollments.recover(intent, retry, refreshRejected)?.then(goToEnrollment);
+  };
+  const openMethods = (from: 'home' | 'account') => {
+    setMethodsBack(from);
+    setTab('methods');
   };
 
   function content() {
@@ -148,18 +191,31 @@ export default function App() {
           </View>
         );
       case 'authenticated':
-        if (selectedTab === 'methods') return <PaymentMethods view={methods} back={() => setTab('account')} />;
+        if (selectedTab === 'games') return <MyGames view={enrollment} controller={enrollments} recover={recover} />;
+        if (selectedTab === 'methods') return <PaymentMethods view={methods} back={() => setTab(methodsBack)} />;
         if (selectedTab === 'account') return (
           <View style={styles.card}>
             <Text accessibilityRole="header" style={styles.title}>Account</Text>
             <Text style={styles.body}>{state.account.email}</Text>
             <Text style={styles.body}>{role === 'player' ? 'Player' : 'Venue manager'}</Text>
-            {role === 'player' && <Button title="Payment methods" onPress={() => setTab('methods')} />}
+            {role === 'player' && <Button title="Payment methods" onPress={() => openMethods('account')} />}
             <Button title="Sign out" onPress={signOut} />
           </View>
         );
         if (role === 'venue_manager') return null;
-        return discovery ? <PlayerDiscovery controller={controller.discovery} view={discovery} /> : null;
+        if (!discovery) return null;
+        const page = discovery.page;
+        return <PlayerDiscovery controller={controller.discovery} view={discovery}
+          join={page.kind === 'detail' && page.result.kind === 'ready' &&
+            <JoinActivity activity={page.result.data} view={enrollment} methods={methods}
+              manage={() => openMethods('home')} recover={recover} load={() => void enrollments.loadIntents()}
+              submit={() => {
+                const current = controller.discovery.getSnapshot()?.page;
+                if (current?.kind === 'detail' && current.result.kind === 'ready' && current.id === page.id) {
+                  void enrollments.join(current.result.data, controller.paymentMethods.getSnapshot(), refreshRejected)
+                    .then(goToEnrollment);
+                }
+              }} />} />;
     }
   }
 
@@ -204,7 +260,7 @@ function PaymentMethods({ view, back }: { view: MethodsView | null; back(): void
   const busy = !view || view.phase !== 'idle';
   return (
     <>
-      <Button title="Back to account" onPress={back} />
+      <Button title="Back" onPress={back} />
       <Text accessibilityRole="header" style={styles.title}>Payment methods</Text>
       <Text style={styles.body}>These methods are simulated. No real payments are processed.</Text>
       <View style={styles.card}>
