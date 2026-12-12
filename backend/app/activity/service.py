@@ -149,9 +149,9 @@ def confirm_activity(activity: Activity) -> None:
     activity.confirmation_state = "confirmed"
 
 
-def close_expired_confirmation(activity: Activity) -> None:
-    """Release the court for an expired initial confirmation under the Activity lock."""
-    if activity.confirmation_state == "payment_processing":
+def close_expired_activity(activity: Activity) -> None:
+    """Release the court for an expired unconfirmed activity under the Activity lock."""
+    if activity.confirmation_state in {"pending", "payment_processing"}:
         activity.confirmation_state = "cancelled"
 
 

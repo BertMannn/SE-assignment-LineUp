@@ -1,14 +1,15 @@
 import logging
+from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.activity.service import close_expired_confirmation, lock_activity_for_enrollment, reopen_after_compensation
+from app.activity.service import close_expired_activity, lock_activity_for_enrollment, reopen_after_compensation
 from app.data_access.activities import database_clock
 from app.data_access.adjustments import (
     CompensationCharge, read_adjustment_revision, read_compensation_charges, read_refund_work, read_reversal_work,
 )
-from app.data_access.enrollments import count_held_places
+from app.data_access.enrollments import count_held_places, read_held_enrollments
 from app.data_access.models import Activity, ConfirmationRun
 from app.data_access.payments import read_confirmation_cohort
 from app.modules.payment import (
@@ -20,7 +21,17 @@ from app.modules.payment import (
 logger = logging.getLogger(__name__)
 
 
-def advance_compensation(session: Session, activity: Activity, run: ConfirmationRun) -> None:
+def release_expired_places(session: Session, activity: Activity, checked_at: datetime) -> None:
+    held = read_held_enrollments(session, activity.id)
+    close_expired_activity(activity)
+    for enrollment in held:
+        enrollment.participation_state = "cancelled_by_activity"
+        enrollment.ended_at = checked_at
+
+
+def advance_compensation(
+    session: Session, activity: Activity, run: ConfirmationRun, *, expiry_checked_at: datetime | None = None,
+) -> None:
     """Prepare or settle an unfinished initial run under its Activity lock."""
     if run.state not in {"collecting", "compensating"} or activity.confirmation_state not in {
         "payment_processing", "cancelled",
@@ -31,7 +42,7 @@ def advance_compensation(session: Session, activity: Activity, run: Confirmation
         raise AdjustmentStateRejected("Compensation requires the exact confirmation cohort")
     charges = read_compensation_charges(session, run.id)
     held_count = count_held_places(session, activity.id)
-    checked_at = database_clock(session)
+    checked_at = expiry_checked_at if expiry_checked_at is not None else database_clock(session)
     expired = (
         activity.confirmation_state == "cancelled" or run.failure_reason == "deadline_expired"
         or checked_at >= activity.enrollment_deadline_at
@@ -42,13 +53,8 @@ def advance_compensation(session: Session, activity: Activity, run: Confirmation
         run.state = "compensating"
         run.failure_reason = "deadline_expired"
     if expired:
-        close_expired_confirmation(activity)
+        release_expired_places(session, activity, checked_at)
         stop_collection(charges, checked_at)
-        for member in cohort:
-            enrollment = member.enrollment
-            if enrollment.participation_state == "holding_place":
-                enrollment.participation_state = "cancelled_by_activity"
-                enrollment.ended_at = checked_at
 
     request_adjustments(session, charges, checked_at, kind="reversal")
 

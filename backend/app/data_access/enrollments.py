@@ -39,6 +39,24 @@ def read_held_enrollment_ids(session: Session, activity_id: UUID) -> Sequence[UU
     ).all()
 
 
+def read_held_enrollments(session: Session, activity_id: UUID) -> Sequence[Enrollment]:
+    return session.scalars(
+        select(Enrollment)
+        .where(
+            Enrollment.activity_id == activity_id,
+            Enrollment.participation_state == literal_column("'holding_place'"),
+        )
+        .order_by(Enrollment.id)
+    ).all()
+
+
+def find_unsettled_run(session: Session, activity_id: UUID) -> ConfirmationRun | None:
+    return session.scalars(select(ConfirmationRun).where(
+        ConfirmationRun.activity_id == activity_id,
+        ConfirmationRun.state.in_(("collecting", "compensating")),
+    )).one_or_none()
+
+
 def count_held_places(session: Session, activity_id: UUID) -> int:
     return session.execute(select(func.count()).select_from(Enrollment).where(
         Enrollment.activity_id == activity_id,
