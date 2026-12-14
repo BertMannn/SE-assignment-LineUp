@@ -1,6 +1,6 @@
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import type { Activity } from './activityApi';
-import { discoveryCard, discoveryDetails } from './discoveryPresentation';
+import { discoveryCard, discoveryDetails, fullCapacityRow } from './discoveryPresentation';
 import type { Enrollment, JoinIntent } from './enrollmentApi';
 import { collectionNotice, enrollmentStatus } from './enrollmentPresentation';
 import { canRequestCancellation, selectedJoinMethod, type EnrollmentController, type EnrollmentView } from './enrollments';
@@ -50,6 +50,7 @@ export function JoinActivity({ activity, view, methods, manage, submit, recover,
 function EnrollmentCard({ row, open }: { row: Enrollment; open?: () => void }) {
   const activity = discoveryCard(row.activity);
   const status = enrollmentStatus(row);
+  const full = fullCapacityRow(row.activity);
   return <View style={styles.card}>
     <Text accessibilityRole="header" style={styles.label}>{activity.sport} · {activity.venue}</Text>
     <Text style={styles.body}>{activity.location} · {activity.court}</Text>
@@ -58,8 +59,9 @@ function EnrollmentCard({ row, open }: { row: Enrollment; open?: () => void }) {
     <Text style={styles.body}>Participants: {activity.participants}</Text>
     <Text style={styles.body}>Participation: {status.participation}</Text>
     <Text style={styles.body}>Activity confirmation: {activity.confirmation}</Text>
+    {open && full && <Text style={styles.body}>{full[0]}: {full[1]}</Text>}
     {!open && discoveryDetails(row.activity).rows.filter(([label]) =>
-      label === 'Cancellation deadline' || label === 'Enrollment availability').map(([label, value]) =>
+      label === 'Cancellation deadline' || label === 'Enrollment availability' || label === 'Capacity').map(([label, value]) =>
       <Text key={label} style={styles.body}>{label}: {value}</Text>)}
     <Text style={styles.body}>Simulated payment: {status.payment}</Text>
     {status.adjustmentText && <Text style={styles.body}>{status.adjustmentText}</Text>}

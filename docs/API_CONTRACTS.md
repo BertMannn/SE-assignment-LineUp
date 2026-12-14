@@ -44,12 +44,20 @@ Paths are relative to `/api/v1`. GETs have no body. A dash means no endpoint-spe
 
 | Method and path | Purpose, authorization, and input | Success and endpoint-specific errors | Traceability |
 |---|---|---|---|
-| `GET /activities` | Player. Discover published activities with availability **Available**. Optional `sport` query, a normalized lowercase sport slug. Sort by start then UUID. | `200 Activity[]`; malformed sport filter → `422 VALIDATION_ERROR`. A valid unmatched sport returns an empty list. | FR-13–14, FR-17, NFR-10, UC-04 |
-| `GET /activities/{activity_id}` | Player. View a published activity by UUID even if it is no longer available. | `200 Activity`; `404 ACTIVITY_NOT_FOUND`. | FR-13, FR-17, FR-25–26, UC-04 |
+| `GET /activities` | Player. Discover published activities with availability **Available**. Optional `sport`, `location` and `date` query filters combine with AND. Sort by start then UUID. | `200 Activity[]` including an empty list for valid unmatched filters. Malformed, repeated or unknown query parameters return `422 VALIDATION_ERROR`. | FR-13–17, NFR-02, NFR-10, UC-04, ADR-001–002 |
+| `GET /activities/{activity_id}` | Player. View a published activity by UUID even if it is no longer available. | `200 Activity`; `404 ACTIVITY_NOT_FOUND`. | FR-13, FR-17, FR-22, FR-25–26, UC-04 |
 | `GET /me/venue` | Venue Module. Manager only. Resolve the seeded assignment and return its courts, sorted by label then UUID. Input —. | `200 VenueSelection`; `403 VENUE_ACCESS_DENIED` for invalid assignment. | FR-04, FR-09, NFR-11, UC-05 |
 | `POST /activities` | Activity publication through the coordinating use case. Manager only. Body `court_id: UUID`, `sport: string` slug, all four Activity timestamps, `minimum_participants: integer`, `maximum_participants: integer`, `price_minor: integer`. Require authorized court, positive min and max with min ≤ max, end after start, both deadlines at or before start, and valid amount. | `201 Activity` in Pending; `403 VENUE_ACCESS_DENIED` for invalid assignment; `404 COURT_NOT_FOUND` for absent or out-of-venue court; `409 COURT_TIME_CONFLICT`; invalid parameters → `422 VALIDATION_ERROR`. | FR-04, FR-09–11, FR-47–49, NFR-11, UC-05, ADR-002 |
 
-**Discovery and Full.** FR-13 discovery excludes Full, Payment Processing, Closed, and Cancelled. Both Pending and Confirmed can qualify as Available. FR-22 optionally labels Full on already visible activity details or enrolled activities; it does not add Full rows to discovery. A stale search result can open details and explain why a place is no longer available. The write guard always uses current eligibility.
+Each filter may appear once. Omit unused filters.
+
+| Filter | Accepted value |
+|---|---|
+| `sport` | A normalized lowercase sport slug such as `table-tennis`. |
+| `location` | A nonblank string without null characters, matched as a case-insensitive literal substring of the venue's location. Spaces in the value are significant. Characters such as `%` and `_` match literally. |
+| `date` | A valid calendar date in exact `YYYY-MM-DD` format. Match the activity's start from local midnight inclusive to the next local midnight exclusive in Europe/Copenhagen. DST transition days can span 23 or 25 hours. |
+
+Discovery excludes Full, Payment Processing, Closed and Cancelled. Pending and Confirmed can qualify as Available. Activity details and My Games use the existing activity data to display Full at capacity. When a different enrollment state takes precedence, a separate capacity label shows Full. Confirmation, enrollment availability, and payment status keep their existing meanings. A stale listing can still open activity details. The backend checks current eligibility when processing a join.
 
 ### Payment Module
 
@@ -65,8 +73,8 @@ Paths are relative to `/api/v1`. GETs have no body. A dash means no endpoint-spe
 | Method and path | Purpose, authorization, and input | Success and endpoint-specific errors | Traceability |
 |---|---|---|---|
 | `PUT /activities/{activity_id}/enrollments/{enrollment_id}` | Player. Activity UUID and client-generated enrollment UUIDv4. Body `{payment_method_id: UUID}`. Match redelivery before checking fresh eligibility. On first acceptance check method ownership, activity state and deadline, capacity, and current enrollment. | `201 Enrollment` on first acceptance with `Location: /api/v1/me/enrollments/{enrollment_id}`; `200 Enrollment` on matching redelivery. `404 ACTIVITY_NOT_FOUND` or `PAYMENT_METHOD_NOT_FOUND`; `409 ENROLLMENT_ID_CONFLICT`, `ALREADY_ENROLLED`, `ACTIVITY_FULL`, `ENROLLMENT_CLOSED`, `ACTIVITY_PAYMENT_PROCESSING`, or `ACTIVITY_CANCELLED`. | FR-18–21, FR-27–31, FR-37–39, FR-41, FR-44–46, FR-50–51, NFR-06–08, NFR-13, UC-01 |
-| `GET /me/enrollments` | Player. My Games, including own historical enrollments. Input —. Sort by acceptance time descending then UUID. | `200 Enrollment[]`. | FR-23, FR-30, FR-32, UC-07 |
-| `GET /me/enrollments/{enrollment_id}` | Player and record owner. Fetch participation, activity confirmation, and payment status by UUID. | `200 Enrollment`; `404 ENROLLMENT_NOT_FOUND` for absent or non-owned records. | FR-23, FR-30, FR-32, NFR-13, UC-07 |
+| `GET /me/enrollments` | Player. My Games, including own historical enrollments. Input —. Sort by acceptance time descending then UUID. | `200 Enrollment[]`. | FR-22–23, FR-30, FR-32, UC-07 |
+| `GET /me/enrollments/{enrollment_id}` | Player and record owner. Fetch participation, activity confirmation, and payment status by UUID. | `200 Enrollment`; `404 ENROLLMENT_NOT_FOUND` for absent or non-owned records. | FR-22–23, FR-30, FR-32, NFR-13, UC-07 |
 | `POST /me/enrollments/{enrollment_id}/cancellation` | Player and record owner. Path UUID, body `{}`. Validate held place, strict cancellation cutoff, and initial processing gate. Record cancellation and any owed refund or stop decision together. | `200 Enrollment`, including replay of an accepted player cancellation; `404 ENROLLMENT_NOT_FOUND`; `409 CANCELLATION_DEADLINE_PASSED`, `ACTIVITY_PAYMENT_PROCESSING`, or `ENROLLMENT_NOT_CANCELLABLE`. | FR-21, FR-24, FR-40, FR-42, FR-52, NFR-07–08, UC-06 |
 
 Generate one enrollment UUID per deliberate join and reuse it across network retries. Replay an existing UUID only when player, activity, and method all match. Return its current state even after expiry, cancellation, or payment failure. A mismatch returns generic `409 ENROLLMENT_ID_CONFLICT` without revealing the stored record. A rejected request creates no record. A deliberate rejoin generates a new UUID and checks current eligibility.
@@ -77,7 +85,6 @@ A `201` means the enrollment committed. Collection and activity confirmation can
 
 | Priority | Feature and contract |
 |---|---|
-| Should | Location and date filters extend `GET /activities` with `location: string` (case-insensitive substring) and `date: YYYY-MM-DD` (Copenhagen start date). Combine filters with AND. Preserve `200 Activity[]` and `422 VALIDATION_ERROR` for bad input. A Full label uses existing detail or enrollment data. (FR-15–16, FR-22, NFR-02, UC-04) |
 | Should | `GET /me/notifications`, player only, no inputs. `200` with own records newest first: `{id: UUID, type: activity_confirmed, activity_cancelled, or payment_failed, activity_id: UUID, created_at: timestamp}`. Common errors apply. Add persistence only with the feature. (FR-33–35, FR-43, UC-08) |
 | Should | `GET /me/venue/activities`, manager only, no inputs. `200 Activity[]` for the assigned venue, sorted by start and UUID; `403 VENUE_ACCESS_DENIED` for invalid assignment. (FR-04, FR-36, NFR-11, UC-09) |
 | Should | Login can return `429 LOGIN_RATE_LIMITED` with `Retry-After` under the approved account-and-source policy. Tracking persistence is deferred. (NFR-01, UC-03) |

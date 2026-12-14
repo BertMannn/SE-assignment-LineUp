@@ -1,9 +1,9 @@
 from collections.abc import Sequence
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import NamedTuple
 from uuid import UUID
 
-from sqlalchemy import DateTime, Select, and_, func, literal_column, select
+from sqlalchemy import Date, DateTime, Select, and_, cast, func, literal, literal_column, select
 from sqlalchemy.orm import Session
 
 from .models import Activity, Court, Enrollment, Venue
@@ -74,12 +74,21 @@ def select_discovery_facts() -> Select:
 
 def read_discovery_facts(
     session: Session, *, sport: str | None = None, activity_id: UUID | None = None,
+    location: str | None = None, start_date: date | None = None,
 ) -> list[DiscoveryFacts]:
     statement = select_discovery_facts().order_by(Activity.starts_at, Activity.id)
     if sport is not None:
         statement = statement.where(Activity.sport == sport)
     if activity_id is not None:
         statement = statement.where(Activity.id == activity_id)
+    if location is not None:
+        statement = statement.where(Venue.location.icontains(location, autoescape=True))
+    if start_date is not None:
+        day = literal(start_date, type_=Date)
+        # Convert each local midnight independently to cover 23- and 25-hour days.
+        start = func.timezone("Europe/Copenhagen", cast(day, DateTime()))
+        end = func.timezone("Europe/Copenhagen", cast(day + 1, DateTime()))
+        statement = statement.where(Activity.starts_at >= start, Activity.starts_at < end)
     return [DiscoveryFacts(*row) for row in session.execute(statement)]
 
 

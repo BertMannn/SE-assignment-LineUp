@@ -172,6 +172,18 @@ async def test_list_sorted_across_venues_and_filtered_by_sport_and_availability(
     filtered = await client.get(PATH, params={"sport": "badminton"}, headers=headers)
     assert filtered.status_code == 200
     assert filtered.json() == {"data": rows[:2]}
+    for filters, expected in (
+        ({"location": "dEn"}, [rows[0], rows[2]]),
+        ({"date": "2099-01-15"}, rows),
+        ({"sport": "badminton", "location": "ODENSE", "date": "2099-01-15"}, rows[:1]),
+        ({"sport": "football", "location": "Nyborg", "date": "2099-01-15"}, []),
+        ({"location": "Harbor"}, []),  # Match location, not the venue name.
+        ({"location": "%"}, []),
+        ({"location": "_"}, []),
+    ):
+        response = await client.get(PATH, params=filters, headers=headers)
+        assert response.status_code == 200
+        assert response.json() == {"data": expected}
     unmatched = await client.get(PATH, params={"sport": "table-tennis"}, headers=headers)
     assert unmatched.status_code == 200
     assert unmatched.json() == {"data": []}
@@ -191,6 +203,77 @@ async def test_list_rejects_repeated_sport_filters(client, seed, first) -> None:
         PATH, params=[("sport", first), ("sport", "badminton")], headers=bearer(seed.players[0]),
     )
     assert_error(response, 422, "VALIDATION_ERROR", "Check the request input.")
+
+
+@pytest.mark.parametrize("params", [
+    {"location": ""}, {"location": "   "}, {"location": "\u0085\u00a0"}, {"location": "Odense\x00"},
+    {"date": ""}, {"date": "2099-1-15"}, {"date": "20990115"}, {"date": "2099-W02-4"},
+    {"date": "2099-02-29"}, {"date": "2100-04-31"}, {"date": "2099-01-15T00:00:00Z"},
+    {"date": "2099-01-15\n"}, {"date": "0000-01-01"}, {"city": "Odense"},
+    [("location", "Odense"), ("location", "Nyborg")],
+    [("date", "2099-01-15"), ("date", "2099-01-16")],
+])
+async def test_list_rejects_malformed_location_and_date_filters(client, seed, params) -> None:
+    response = await client.get(PATH, params=params, headers=bearer(seed.players[0]))
+    assert_error(response, 422, "VALIDATION_ERROR", "Check the request input.")
+
+
+async def test_location_preserves_literal_characters_and_spaces(client, migrated_database, seed) -> None:
+    special = published(migrated_database, seed.courts[0])
+    published(migrated_database, seed.courts[1])
+    with migrated_database.begin() as connection:
+        connection.execute(update(Venue).where(Venue.id == seed.venues[0]).values(location="Åby /_% Hall"))
+        connection.execute(update(Venue).where(Venue.id == seed.venues[1]).values(location="Åby /XX Hall"))
+
+    headers = bearer(seed.players[0])
+    for location, expected in (
+        ("åBY /_%", [str(special)]),
+        ("/_% ", [str(special)]),
+        (" Åby /_%", []),
+        ("/_%  ", []),
+    ):
+        response = await client.get(PATH, params={"location": location}, headers=headers)
+        assert response.status_code == 200
+        assert [row["id"] for row in response.json()["data"]] == expected
+
+
+@pytest.mark.parametrize("day,utc_start,utc_end,inside", [
+    ("2099-01-16", "2099-01-15T23:00:00Z", "2099-01-16T23:00:00Z", []),
+    ("2099-03-29", "2099-03-28T23:00:00Z", "2099-03-29T22:00:00Z", ["2099-03-29T01:00:00Z"]),
+    ("2099-10-25", "2099-10-24T22:00:00Z", "2099-10-25T23:00:00Z",
+     ["2099-10-25T00:30:00Z", "2099-10-25T01:30:00Z"]),
+], ids=["winter", "spring-gap", "autumn-fold"])
+async def test_date_filter_uses_copenhagen_midnights(client, migrated_database, seed, day, utc_start, utc_end, inside):
+    start, end = map(datetime.fromisoformat, (utc_start, utc_end))
+    expected = []
+    for instant, court, matches in [
+        (start - timedelta(microseconds=1), seed.courts[0], False),
+        (start, seed.courts[1], True),
+        *((datetime.fromisoformat(value), seed.courts[1], True) for value in inside),
+        (end - timedelta(microseconds=1), seed.courts[0], True),
+        (end, seed.courts[1], False),
+    ]:
+        activity_id = published(migrated_database, court, start=instant)
+        if matches:
+            expected.append(str(activity_id))
+
+    def non_utc_session(connection):
+        connection.exec_driver_sql("SET LOCAL TIME ZONE 'America/New_York'")
+
+    event.listen(migrated_database, "begin", non_utc_session)
+    try:
+        response = await client.get(PATH, params={"date": day}, headers=bearer(seed.players[0]))
+    finally:
+        event.remove(migrated_database, "begin", non_utc_session)
+    assert response.status_code == 200
+    assert [row["id"] for row in response.json()["data"]] == expected
+
+
+async def test_date_filter_accepts_calendar_range_endpoints(client, seed):
+    for day in ("0001-01-01", "9999-12-31"):
+        response = await client.get(PATH, params={"date": day}, headers=bearer(seed.players[0]))
+        assert response.status_code == 200
+        assert response.json() == {"data": []}
 
 
 async def test_detail_and_list_use_exact_public_shape_and_utc(client, migrated_database, seed) -> None:
@@ -302,7 +385,7 @@ async def test_reads_have_one_activity_statement_for_any_number_of_rows(client, 
 
     event.listen(migrated_database, "before_cursor_execute", record_statement)
     try:
-        for path in (PATH, f"{PATH}/{ids[0]}"):
+        for path in (PATH, f"{PATH}?sport=badminton&location=Odense&date=2099-01-15", f"{PATH}/{ids[0]}"):
             statements.clear()
             response = await client.get(path, headers=headers)
             assert response.status_code == 200
@@ -326,13 +409,13 @@ async def test_read_projects_the_same_snapshot_when_data_changes_before_response
             return
         writer_ran = True
         with migrated_database.begin() as writer:
-            writer.execute(update(Venue).where(Venue.id == seed.venues[0]).values(name="New name"))
+            writer.execute(update(Venue).where(Venue.id == seed.venues[0]).values(name="New name", location="Kerteminde"))
             writer.execute(update(Activity).where(Activity.id == activity_id).values(confirmation_state="cancelled"))
         enrollment(migrated_database, activity_id, seed.players[1])
 
     event.listen(migrated_database, "after_cursor_execute", write_after_read)
     try:
-        response = await client.get(PATH, headers=headers)
+        response = await client.get(PATH, params={"location": "Odense", "date": "2099-01-15"}, headers=headers)
     finally:
         event.remove(migrated_database, "after_cursor_execute", write_after_read)
     assert writer_ran and response.status_code == 200

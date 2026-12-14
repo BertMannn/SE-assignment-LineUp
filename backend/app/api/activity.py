@@ -1,5 +1,5 @@
 from dataclasses import asdict
-from datetime import UTC, datetime
+from datetime import UTC, date as CalendarDate, datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -112,6 +112,30 @@ class DiscoveryFilters(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     sport: Annotated[str, Field(pattern=f"^{SPORT_SLUG_PATTERN}$")] | None = None
+    location: Annotated[str, Field(description="Case-insensitive literal substring of the venue location.")] | None = None
+    date: Annotated[CalendarDate, Field(description="Activity start date in Europe/Copenhagen.")] | None = None
+
+    @field_validator("location")
+    @classmethod
+    def valid_location(cls, value: str | None) -> str | None:
+        if value is not None and (not value.strip() or "\x00" in value):
+            raise ValueError("Enter a nonblank location without null characters.")
+        return value
+
+    @field_validator("date", mode="before")
+    @classmethod
+    def valid_date(cls, value: str | None) -> CalendarDate | None:
+        if value is None:
+            return None
+        if isinstance(value, str):
+            try:
+                parsed = CalendarDate.fromisoformat(value)
+            except ValueError:
+                pass
+            else:
+                if parsed.isoformat() == value:
+                    return parsed
+        raise ValueError("Use a calendar date in YYYY-MM-DD format.")
 
 
 def _activity_discovery(request: Request) -> ActivityDiscovery:
@@ -126,10 +150,12 @@ def discover_activities(
     filters: Annotated[DiscoveryFilters, Query()],
     service: Annotated[ActivityDiscovery, Depends(_activity_discovery)],
 ) -> Success[list[ActivityResponse]]:
-    if len(request.query_params.getlist("sport")) > 1:
+    if any(len(request.query_params.getlist(name)) > 1 for name in DiscoveryFilters.model_fields):
         raise validation_error()
     return Success[list[ActivityResponse]](data=[
-        activity_response(activity) for activity in service.list_available(filters.sport)
+        activity_response(activity) for activity in service.list_available(
+            filters.sport, location=filters.location, start_date=filters.date,
+        )
     ])
 
 
