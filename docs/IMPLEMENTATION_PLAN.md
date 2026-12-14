@@ -126,6 +126,8 @@ Run P9.01 before optional work. Select Should-have tasks according to time and v
 | **P9.07 · M** — `feat/p9-07-pre-enrollment-edit` | P9.01 | Optional pre-enrollment activity editing under existing venue authorization and scheduling rules. FR-04, FR-11–12, FR-47–49, NFR-11, UC-12, ADR-001–002. | API, mobile and concurrent scheduling tests for same-venue updates, no historical enrollment, authorized destination court, and overlapping/invalid schedule. |
 | **P9.08 · S** — `docs/p9-08-manager-registration-decision` | P9.01; separate approval of venue verification and assignment to unblock implementation | Evaluate optional manager registration. Preserve seeded accounts and defer any route until security and venue assignment are agreed. FR-02, FR-04, NFR-04, NFR-11, UC-02, ADR-001–002. | Record the agreed assignment rules or explicit deferral. No self-assigned role or arbitrary venue membership. If approved, add a focused implementation task and require API and privilege-boundary tests before scope changes. |
 
+**P9.01 verification record.** Focused review of the [Must-have matrix](P901_MUST_VERIFICATION.md) is complete against the P8.03 merge. All 46 Must criteria passed in the documented prototype scope. The pinned backend/PostgreSQL and mobile gates passed. NFR-13 is supported by simulated reversal settlement and recovery tests. The iPhone and host HTTPS walkthroughs retain the deliberately parked reversal observation and the device and UAT evidence gaps.
+
 ## Phase 10 — Exam delivery
 
 | Task · effort · branch | Depends on | Objective, deliverables and traceability | Acceptance and required checks |

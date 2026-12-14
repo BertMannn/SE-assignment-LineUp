@@ -1,6 +1,6 @@
-# Proposed testing strategy
+# Testing strategy and verification records
 
-Source: REQUIREMENTS.md (report version 15, Sections 4–5), ARCHITECTURE.md and exam template. Exact requirements and fit criteria remain authoritative. No tests have been executed or verified by this document.
+The [approved requirements](REQUIREMENTS.md), [architecture](ARCHITECTURE.md) and SDU exam template guide the strategy. The phase records below document execution and link to primary evidence. The [P9.01 verification record](P901_MUST_VERIFICATION.md) consolidates the Must-have results.
 
 ## Test levels
 
@@ -240,3 +240,9 @@ The pinned mobile gate passed the frozen Node 22.23.5 and npm 11.17.0 install, l
 The physical iPhone run took place on 12 December 2026 from 06:49 to 07:14 CET on an iPhone 17 with iOS 27.2 and Expo Go 58.0.8. The isolated host resources have been removed. The original development resources and public CA were verified unchanged. Removal of the isolated certificate profile and trust on the iPhone is unconfirmed. [Physical iPhone results](P803_DEVICE_CHECK.md#physical-iphone-results)
 
 The focused final review changed documentation only. All 27 enrollment and cancellation tests passed with the pinned Node version and zero skips or TODOs. [Enrollment and cancellation tests](../mobile/tests/enrollments.test.mjs)
+
+### P9.01 Must-have verification
+
+The [requirement matrix](P901_MUST_VERIFICATION.md#requirement-matrix) traces all 38 Must functional and eight Must non-functional criteria to code, named cases and environments at the P8.03 merge. The focused review records 46 Pass. NFR-13 uses PostgreSQL evidence for confirmation gating, reversal of every successful charge before settlement, and explicit resumption of a parked adjustment. The Padel device run observed the parked state. [NFR-13 assessment](P901_MUST_VERIFICATION.md#nfr-13-confirmation-and-reversal-consistency) Fresh verification passed 842 backend tests including 590 PostgreSQL cases, with warnings treated as errors and zero skips. All 111 mobile tests passed with zero skips or TODOs. The locked install, TypeScript, Expo compatibility and both Metro Hermes exports passed. [Fresh verification](P901_MUST_VERIFICATION.md#fresh-verification)
+
+The system evidence index covers the earlier Windows host HTTPS and iPhone checkpoints and retains the P8.03 Table Tennis interception and uncertainty-message gaps. Physical Android, isolated iPhone certificate removal and formal UAT remain unverified. The report mapping identifies unit, functional, non-functional, integrated system and UAT evidence. [System and device records](P901_MUST_VERIFICATION.md#system-and-physical-device-evidence) · [Exam report evidence](P901_MUST_VERIFICATION.md#evidence-available-for-the-exam-report)
