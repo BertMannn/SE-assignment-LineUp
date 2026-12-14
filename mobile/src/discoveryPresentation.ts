@@ -1,5 +1,6 @@
 import type { Activity, ConfirmationStatus, EnrollmentAvailability } from './activityApi.ts';
 import type { DiscoveryError } from './discovery.ts';
+import type { DiscoveryFilters } from './discoveryApi.ts';
 import { formatCopenhagenTimestamp, formatPrice } from './publicationForm.ts';
 
 const confirmations: Record<ConfirmationStatus, string> = {
@@ -22,13 +23,19 @@ export const discoveryMessages: Record<DiscoveryError, string> = {
   network: 'Unable to reach the backend over HTTPS. Check your connection and try again.',
   'invalid-session': 'Your session has ended. Sign in again.',
   'role-forbidden': 'Discovery is available to Player accounts.',
-  validation: 'Check the activity or sport filter and try again.',
+  validation: 'Check the activity or filters and try again.',
   'not-found': 'This activity could not be found. Return to Discover to see the current list.',
   unavailable: 'The activity service is temporarily unavailable. Try again shortly.',
 };
 
-export function discoveryEmptyMessage(sport?: string): string {
+export function discoveryEmptyMessage({ sport, location, date }: DiscoveryFilters = {}): string {
+  if (location || date) return 'No available activities match these filters.';
   return sport ? 'No available activities match this sport.' : 'No activities are currently available.';
+}
+
+export function fullCapacityRow(activity: Activity): readonly [string, string] | undefined {
+  if (activity.enrollment_availability === 'full') return ['Enrollment availability', 'Full'];
+  if (activity.remaining_capacity <= 0) return ['Capacity', 'Full'];
 }
 
 function copenhagen(value: string): string {
@@ -55,6 +62,7 @@ export function discoveryCard(activity: Activity) {
 export function discoveryDetails(activity: Activity) {
   const card = discoveryCard(activity);
   const availability = enrollment[activity.enrollment_availability];
+  const capacity = fullCapacityRow(activity);
   const rows = [
     ['Venue', card.venue], ['Location', card.location], ['Court or field', card.court],
     ['Start', card.start], ['End', copenhagen(activity.ends_at)],
@@ -65,6 +73,7 @@ export function discoveryDetails(activity: Activity) {
     ['Current participant count', String(activity.participant_count)],
     ['Remaining capacity', String(activity.remaining_capacity)], ['Price per player', card.price],
     ['Confirmation status', card.confirmation], ['Enrollment availability', availability.label],
+    ...(capacity?.[0] === 'Capacity' ? [capacity] : []),
   ] as const;
   return { title: card.sport, rows, notice: availability.message, joinDisabled: activity.enrollment_availability !== 'available' };
 }

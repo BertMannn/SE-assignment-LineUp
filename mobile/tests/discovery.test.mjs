@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { test } from 'node:test';
 import { createDiscoveryApi } from '../src/discoveryApi.ts';
-import { discoveryCard, discoveryDetails, discoveryEmptyMessage, discoveryMessages } from '../src/discoveryPresentation.ts';
+import { discoveryCard, discoveryDetails, discoveryEmptyMessage, discoveryMessages, fullCapacityRow } from '../src/discoveryPresentation.ts';
 import { SessionController, navigationFor } from '../src/session.ts';
 
 const origin = 'https://lineup.example.test:8446';
@@ -42,7 +42,7 @@ test('discovery sends exact authorized HTTPS GETs for the list, filter and canon
   });
   const list = await api.list(token);
   assert.deepEqual(list.data.map(row => row.id), [secondId, id]);
-  assert.equal((await api.list(token, 'table-tennis')).data[0].sport, 'table-tennis');
+  assert.equal((await api.list(token, { sport: 'table-tennis' })).data[0].sport, 'table-tennis');
   assert.deepEqual(await api.detail(token, id), ok(activity()));
   assert.deepEqual(calls.map(call => call.url), [origin + path, `${origin}${path}?sport=table-tennis`, `${origin}${path}/${id}`]);
   for (const { options } of calls) {
@@ -61,7 +61,7 @@ test('unsafe origins, credentials, query values and identifiers never reach the 
   assert.deepEqual(await createDiscoveryApi('http://lineup.example.test', fetch).list(token), failed('configuration'));
   assert.deepEqual(await api.list('unsafe token'), failed('unexpected'));
   for (const filter of ['', 'badminton&sport=tennis', 'table tennis', 'badminton\n', 'badminton%26tennis']) {
-    assert.deepEqual(await api.list(token, filter), failed('validation'));
+    assert.deepEqual(await api.list(token, { sport: filter }), failed('validation'));
   }
   for (const key of [`${id}/..`, `${id}?sport=tennis`, `${id}%2F..`, id.toUpperCase()]) {
     assert.deepEqual(await api.detail(token, key), failed('validation'));
@@ -69,11 +69,34 @@ test('unsafe origins, credentials, query values and identifiers never reach the 
   assert.equal(requests, 0);
 });
 
+test('location and Copenhagen date are encoded singly or combined with sport', async () => {
+  const calls = [];
+  const api = createDiscoveryApi(origin, async url => {
+    calls.push(url);
+    return http(200, { data: [] });
+  });
+  const location = 'Åby & #_%';
+  const date = '2028-02-29';
+  for (const filters of [
+    { location }, { date }, { sport: 'badminton', location, date }, { location: ' Odense ' }, { location: '\ufeff' },
+  ]) {
+    assert.deepEqual(await api.list(token, filters), ok([]));
+    assert.deepEqual(Object.fromEntries(new URL(calls.at(-1)).searchParams), filters);
+  }
+  for (const filters of [
+    { location: '' }, { location: '  ' }, { location: '\u0085\u00a0' }, { location: 'Odense\0' }, { date: '2099-02-29' },
+    { date: '2099-01-15T00:00:00Z' }, { date: '2099-1-15' }, { date: '0000-01-01' },
+  ]) {
+    assert.deepEqual(await api.list(token, filters), failed('validation'));
+  }
+  assert.equal(calls.length, 5);
+});
+
 test('empty arrays are valid for either filter and activity or envelope mismatches are rejected', async () => {
   let payload = { data: [] };
   const api = createDiscoveryApi(origin, async () => http(200, payload));
   assert.deepEqual(await api.list(token), ok([]));
-  assert.deepEqual(await api.list(token, 'football'), ok([]));
+  assert.deepEqual(await api.list(token, { sport: 'football' }), ok([]));
   assert.deepEqual(await api.detail(token, id), failed('unexpected'));
   for (const wrong of [
     {}, { data: [], count: 0 }, { data: activity() }, { data: [activity(), activity()] },
@@ -92,7 +115,7 @@ test('empty arrays are valid for either filter and activity or envelope mismatch
     assert.deepEqual(await api.list(token), failed('unexpected'));
   }
   payload = { data: [activity()] };
-  assert.deepEqual(await api.list(token, 'football'), failed('unexpected'));
+  assert.deepEqual(await api.list(token, { sport: 'football' }), failed('unexpected'));
   payload = { data: activity({ id: secondId }) };
   assert.deepEqual(await api.detail(token, id), failed('unexpected'));
   const full = activity({ enrollment_availability: 'full', participant_count: 9, remaining_capacity: -1 });
@@ -152,7 +175,7 @@ test('cards and details display independent status, exact DKK and participant co
   assert.equal(rows['Cancellation deadline'], '2099-01-15 15:00 (UTC+01:00)');
   assert.equal(discoveryCard(activity({ price_minor: Number.MAX_SAFE_INTEGER })).price, '90071992547409.91 DKK');
   assert.match(discoveryEmptyMessage(), /No activities are currently available/);
-  assert.match(discoveryEmptyMessage('football'), /No available activities match this sport/);
+  assert.match(discoveryEmptyMessage({ sport: 'football' }), /No available activities match this sport/);
 });
 
 test('every unavailable detail explains the server state and leaves join disabled', () => {
@@ -168,6 +191,30 @@ test('every unavailable detail explains the server state and leaves join disable
     assert.match(detail.notice, explanation);
   }
   assert.match(discoveryMessages['not-found'], /Return to Discover/);
+});
+
+test('activity details and My Games present Full independently of confirmation and enrollment closure', () => {
+  const full = activity({
+    participant_count: 8, remaining_capacity: 0, enrollment_availability: 'full', confirmation_status: 'confirmed',
+  });
+  assert.deepEqual(fullCapacityRow(full), ['Enrollment availability', 'Full']);
+  const details = discoveryDetails(full);
+  assert.equal(Object.fromEntries(details.rows)['Enrollment availability'], 'Full');
+  assert.equal(Object.fromEntries(details.rows)['Confirmation status'], 'Confirmed');
+  assert.equal(details.joinDisabled, true);
+
+  const closed = { ...full, enrollment_availability: 'closed' };
+  assert.deepEqual(fullCapacityRow(closed), ['Capacity', 'Full']);
+  const closedDetails = Object.fromEntries(discoveryDetails(closed).rows);
+  assert.equal(closedDetails.Capacity, 'Full');
+  assert.equal(closedDetails['Enrollment availability'], 'Closed');
+  const processing = discoveryDetails({
+    ...full, enrollment_availability: 'payment_processing', confirmation_status: 'payment_processing',
+  });
+  assert.equal(Object.fromEntries(processing.rows).Capacity, 'Full');
+  assert.equal(Object.fromEntries(processing.rows)['Enrollment availability'], 'Payment processing');
+  assert.equal(processing.joinDisabled, true);
+  assert.equal(fullCapacityRow(activity()), undefined);
 });
 
 test('Copenhagen rendering distinguishes the repeated hour and is independent of the runtime timezone', () => {
@@ -209,7 +256,7 @@ function harness(initial = player, focused = true) {
     async read() { return stored; },
     async clear() { stored = null; },
   }, { now: () => 0, schedule: () => () => {} }, undefined, {
-    list: (credential, sport, signal) => track('list', sport, credential, signal),
+    list: (credential, filters, signal) => track('list', filters, credential, signal),
     detail: (credential, activityId, signal) => track('detail', activityId, credential, signal),
   });
   controller.discovery.setFocused(focused);
@@ -234,32 +281,77 @@ test('a focused verified player loads, retries, filters, clears, and refreshes w
   await settle();
   assert.equal(h.view().page.result.kind, 'ready');
 
-  discovery.editSport('badminton&sport=tennis');
-  discovery.applySport();
+  discovery.editFilter('sport', 'badminton&sport=tennis');
+  discovery.applyFilters();
   assert.match(h.view().filterError, /lowercase sport slug/);
   assert.equal(h.calls.length, 2);
-  discovery.editSport('football');
-  discovery.applySport();
-  assert.equal(h.view().sport, 'football');
+  discovery.editFilter('sport', 'football');
+  discovery.applyFilters();
+  assert.equal(h.view().filters.sport, 'football');
   assert.equal(h.view().page.result.kind, 'loading');
-  assert.equal(h.calls[2].key, 'football');
+  assert.equal(h.calls[2].key.sport, 'football');
   h.calls[2].resolve(ok([]));
   await settle();
   assert.deepEqual(h.view().page.result, { kind: 'ready', data: [] });
-  discovery.clearSport();
-  assert.equal(h.calls[3].key, undefined);
-  assert.equal(h.view().input, '');
+  discovery.clearFilters();
+  assert.deepEqual(h.calls[3].key, {});
+  assert.equal(h.view().inputs.sport, '');
   h.calls[3].resolve(ok([]));
   await settle();
-  assert.equal(h.view().sport, undefined);
+  assert.equal(h.view().filters.sport, undefined);
+});
+
+test('combined filter changes, clearing and refresh ignore superseded results', async () => {
+  const h = harness();
+  const discovery = h.controller.discovery;
+  await h.controller.restore();
+  discovery.editFilter('sport', 'badminton');
+  discovery.editFilter('location', 'Odense');
+  discovery.editFilter('date', '2028-02-30');
+  discovery.applyFilters();
+  assert.match(h.view().filterError, /YYYY-MM-DD/);
+  assert.equal(h.calls.length, 1);
+
+  discovery.editFilter('date', '2028-02-29');
+  discovery.applyFilters();
+  assert.equal(h.calls[0].signal.aborted, true);
+  const combined = { sport: 'badminton', location: 'Odense', date: '2028-02-29' };
+  assert.deepEqual(h.calls[1].key, combined);
+  assert.deepEqual(h.view().filters, combined);
+  assert.match(discoveryEmptyMessage(combined), /match these filters/);
+  assert.equal(h.view().page.result.kind, 'loading');
+
+  discovery.editFilter('location', 'Nyborg');
+  void discovery.refresh();
+  assert.equal(h.calls[1].signal.aborted, true);
+  assert.deepEqual(h.calls[2].key, combined);
+  discovery.applyFilters();
+  assert.equal(h.calls[2].signal.aborted, true);
+  assert.deepEqual(h.calls[3].key, { ...combined, location: 'Nyborg' });
+  h.calls[3].resolve(ok([]));
+  await settle();
+  h.calls[1].resolve(ok([activity()]));
+  h.calls[2].resolve(failed('invalid-session'));
+  await settle();
+  assert.deepEqual(h.view().page.result, { kind: 'ready', data: [] });
+
+  void discovery.refresh();
+  discovery.clearFilters();
+  assert.equal(h.calls[4].signal.aborted, true);
+  assert.deepEqual(h.calls[5].key, {});
+  assert.deepEqual(h.view().inputs, { sport: '', location: '', date: '' });
+  h.calls[5].resolve(ok([activity({ id: secondId })]));
+  h.calls[4].resolve(ok([activity()]));
+  await settle();
+  assert.equal(h.view().page.result.data[0].id, secondId);
 });
 
 test('details use a new request and back reloads the original filter after a stale result closes', async () => {
   const h = harness();
   const discovery = h.controller.discovery;
   await h.controller.restore();
-  discovery.editSport('badminton');
-  discovery.applySport();
+  discovery.editFilter('sport', 'badminton');
+  discovery.applyFilters();
   h.calls[1].resolve(ok([activity()]));
   await settle();
   discovery.open(id);
@@ -275,8 +367,8 @@ test('details use a new request and back reloads the original filter after a sta
   await settle();
   assert.deepEqual(h.view().page.result, { kind: 'error', reason: 'not-found' });
   discovery.back();
-  assert.equal(h.view().sport, 'badminton');
-  assert.equal(h.calls[4].key, 'badminton');
+  assert.equal(h.view().filters.sport, 'badminton');
+  assert.equal(h.calls[4].key.sport, 'badminton');
   h.calls[4].resolve(ok([]));
   await settle();
   assert.deepEqual(h.view().page.result, { kind: 'ready', data: [] });
@@ -286,8 +378,8 @@ test('out-of-order responses from superseded filters, detail navigation and lost
   const h = harness();
   const discovery = h.controller.discovery;
   await h.controller.restore();
-  discovery.editSport('badminton');
-  discovery.applySport();
+  discovery.editFilter('sport', 'badminton');
+  discovery.applyFilters();
   assert.equal(h.calls[0].signal.aborted, true);
   h.calls[1].resolve(ok([activity()]));
   h.calls[0].resolve(ok([activity({ id: secondId })]));
@@ -306,7 +398,7 @@ test('out-of-order responses from superseded filters, detail navigation and lost
   await settle();
   assert.equal(h.view(), null);
   discovery.setFocused(true);
-  assert.equal(h.calls[4].key, 'badminton');
+  assert.equal(h.calls[4].key.sport, 'badminton');
   assert.equal(h.view().page.result.kind, 'loading');
 });
 
@@ -314,8 +406,10 @@ test('foreground checks hide protected data and preserve selection only after th
   const h = harness();
   const discovery = h.controller.discovery;
   await h.controller.restore();
-  discovery.editSport('badminton');
-  discovery.applySport();
+  discovery.editFilter('sport', 'badminton');
+  discovery.editFilter('location', 'Odense');
+  discovery.editFilter('date', '2099-01-15');
+  discovery.applyFilters();
   h.calls[1].resolve(ok([activity()]));
   await settle();
   discovery.open(id);
@@ -330,7 +424,7 @@ test('foreground checks hide protected data and preserve selection only after th
   assert.equal(h.view(), null);
   me.resolve(ok(player));
   await settle();
-  assert.equal(h.view().sport, 'badminton');
+  assert.deepEqual(h.view().filters, { sport: 'badminton', location: 'Odense', date: '2099-01-15' });
   assert.equal(h.view().page.id, id);
   assert.equal(h.calls[3].kind, 'detail');
   assert.equal(h.view().page.result.kind, 'loading');
@@ -343,13 +437,15 @@ test('sign-out, a different player, and a manager role remove protected discover
   const h = harness();
   const discovery = h.controller.discovery;
   await h.controller.restore();
-  discovery.editSport('badminton');
-  discovery.applySport();
+  discovery.editFilter('sport', 'badminton');
+  discovery.editFilter('location', 'Odense');
+  discovery.editFilter('date', '2099-01-15');
+  discovery.applyFilters();
   h.setAccount({ ...player, id: secondId });
   await h.controller.restore();
   assert.equal(h.calls[1].signal.aborted, true);
-  assert.equal(h.view().sport, undefined);
-  assert.equal(h.view().input, '');
+  assert.deepEqual(h.view().filters, {});
+  assert.deepEqual(h.view().inputs, { sport: '', location: '', date: '' });
   h.calls[1].resolve(ok([activity()]));
   await settle();
   assert.equal(h.view().page.result.kind, 'loading');
@@ -364,7 +460,7 @@ test('sign-out, a different player, and a manager role remove protected discover
   assert.equal(h.view(), null);
   h.setAccount(player);
   await h.controller.restore();
-  assert.equal(h.view().sport, undefined);
+  assert.equal(h.view().filters.sport, undefined);
   await h.controller.logout();
   assert.equal(h.calls[3].signal.aborted, true);
   h.calls[3].resolve(ok([activity()]));

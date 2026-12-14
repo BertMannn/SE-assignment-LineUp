@@ -30,31 +30,41 @@ export function PlayerDiscovery({ controller, view, join }: {
 
   const apply = () => {
     Keyboard.dismiss();
-    controller.applySport();
+    controller.applyFilters();
   };
+  const { sport, location, date } = view.filters;
+  const applied = [sport && `Sport: ${sport}`, location && `Location: ${location}`, date && `Date: ${date}`].filter(Boolean);
   return <View style={styles.stack}>
     <Heading>Discover</Heading>
     <View style={styles.card}>
       <Text style={styles.label}>Sport</Text>
-      <TextInput value={view.input} placeholder="e.g. badminton" placeholderTextColor="#576963"
+      <TextInput value={view.inputs.sport} placeholder="e.g. badminton" placeholderTextColor="#576963"
         accessibilityLabel="Sport filter" autoCapitalize="none" autoCorrect={false} returnKeyType="search"
-        onChangeText={value => controller.editSport(value)} onSubmitEditing={apply} style={styles.input} />
+        onChangeText={value => controller.editFilter('sport', value)} onSubmitEditing={apply} style={styles.input} />
+      <Text style={styles.label}>Location</Text>
+      <TextInput value={view.inputs.location} placeholder="e.g. Odense" placeholderTextColor="#576963"
+        accessibilityLabel="Location filter" autoCorrect={false} returnKeyType="search"
+        onChangeText={value => controller.editFilter('location', value)} onSubmitEditing={apply} style={styles.input} />
+      <Text style={styles.label}>Date (Copenhagen)</Text>
+      <TextInput value={view.inputs.date} placeholder="YYYY-MM-DD" placeholderTextColor="#576963"
+        accessibilityLabel="Copenhagen date filter, YYYY-MM-DD" autoCorrect={false} returnKeyType="search"
+        onChangeText={value => controller.editFilter('date', value)} onSubmitEditing={apply} style={styles.input} />
       {view.filterError && <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={styles.error}>
         {view.filterError}
       </Text>}
       <View style={styles.actions}>
-        <Action title="Apply sport filter" onPress={apply} />
-        <Action title="All sports" secondary onPress={() => { Keyboard.dismiss(); controller.clearSport(); }} />
+        <Action title="Apply filters" onPress={apply} />
+        <Action title="Clear filters" secondary onPress={() => { Keyboard.dismiss(); controller.clearFilters(); }} />
         <Action title="Refresh activities" secondary onPress={() => void controller.refresh()} />
       </View>
-      <Text style={styles.body}>{view.sport ? `Showing sport: ${view.sport}` : 'Showing all sports'}</Text>
+      {applied.length > 0 && <Text style={styles.body}>{applied.join(' · ')}</Text>}
     </View>
     {page.result.kind === 'loading' && <Loading label="Loading activities…" />}
     {page.result.kind === 'error' && <Failure reason={page.result.reason} onRetry={() => void controller.refresh()} />}
     {page.result.kind === 'ready' && (page.result.data.length === 0
       ? <View style={styles.card}>
           <Text style={styles.body} accessibilityLiveRegion="polite">
-            {discoveryEmptyMessage(view.sport)}
+            {discoveryEmptyMessage(view.filters)}
           </Text>
         </View>
       : page.result.data.map(activity => {

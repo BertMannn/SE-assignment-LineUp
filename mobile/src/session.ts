@@ -195,7 +195,7 @@ export class SessionController {
     if (this.discoveryAuthorityRechecked !== state.account.id) this.discoveryAuthorityRechecked = undefined;
     this.discovery.setAccess({
       accountId: state.account.id,
-      list: (sport, signal) => this.discover(state, signal, () => api.list(stored.token, sport, signal)),
+      list: (filters, signal) => this.discover(state, signal, () => api.list(stored.token, filters, signal)),
       detail: (id, signal) => this.discover(state, signal, () => api.detail(stored.token, id, signal)),
     });
   }

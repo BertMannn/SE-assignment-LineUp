@@ -42,9 +42,16 @@ def test_openapi_documents_discovery_authentication_validation_and_public_dto() 
         assert "WWW-Authenticate" in operation["responses"]["401"]["headers"]
         assert set(operation["responses"]) >= {"200", "401", "403", "422"}
 
-    sport, = listing["parameters"]
-    assert (sport["name"], sport["in"], sport["required"]) == ("sport", "query", False)
+    filters = {parameter["name"]: parameter for parameter in listing["parameters"]}
+    assert set(filters) == {"sport", "location", "date"}
+    assert all(parameter["in"] == "query" and not parameter["required"] for parameter in filters.values())
+    sport = filters["sport"]
     assert any(branch.get("pattern") == "^[a-z0-9]+(?:-[a-z0-9]+)*$" for branch in sport["schema"]["anyOf"])
+    assert any(branch.get("type") == "string" for branch in filters["location"]["schema"]["anyOf"])
+    assert any(
+        branch.get("type") == "string" and branch.get("format") == "date"
+        for branch in filters["date"]["schema"]["anyOf"]
+    )
     activity_id, = detail["parameters"]
     assert (activity_id["name"], activity_id["in"], activity_id["required"]) == ("activity_id", "path", True)
     assert activity_id["schema"]["format"] == "uuid"

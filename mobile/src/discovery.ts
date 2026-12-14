@@ -1,19 +1,20 @@
-import { sportSlug, type Activity } from './activityApi.ts';
-import type { DiscoveryResult } from './discoveryApi.ts';
+import type { Activity } from './activityApi.ts';
+import { discoveryFilterError, type DiscoveryFilters, type DiscoveryResult } from './discoveryApi.ts';
 
 export type DiscoveryError = Extract<DiscoveryResult<never>, { ok: false }>['reason'];
 type Load<T> = { kind: 'loading' } | { kind: 'ready'; data: T } | { kind: 'error'; reason: DiscoveryError };
 type Page = { kind: 'list'; result: Load<Activity[]> } | { kind: 'detail'; id: string; result: Load<Activity> };
-export type DiscoveryView = { sport?: string; input: string; filterError?: string; page: Page };
+type FilterInputs = Required<DiscoveryFilters>;
+export type DiscoveryView = { filters: DiscoveryFilters; inputs: FilterInputs; filterError?: string; page: Page };
 
 type PlayerAccess = {
   accountId: string;
-  list(sport: string | undefined, signal: AbortSignal): Promise<DiscoveryResult<Activity[]>>;
+  list(filters: DiscoveryFilters, signal: AbortSignal): Promise<DiscoveryResult<Activity[]>>;
   detail(id: string, signal: AbortSignal): Promise<DiscoveryResult<Activity>>;
 };
 
 function emptyView(): DiscoveryView {
-  return { input: '', page: { kind: 'list', result: { kind: 'loading' } } };
+  return { filters: {}, inputs: { sport: '', location: '', date: '' }, page: { kind: 'list', result: { kind: 'loading' } } };
 }
 
 function loadResult<T>(result: DiscoveryResult<T>): Load<T> {
@@ -66,26 +67,29 @@ export class DiscoveryController {
     }
   }
 
-  editSport(input: string) {
+  editFilter(field: keyof FilterInputs, value: string) {
     if (!this.getSnapshot() || this.view.page.kind !== 'list') return;
-    this.view = { ...this.view, input, filterError: undefined };
+    this.view = { ...this.view, inputs: { ...this.view.inputs, [field]: value }, filterError: undefined };
     this.notify();
   }
 
-  applySport() {
+  applyFilters() {
     if (!this.getSnapshot() || this.view.page.kind !== 'list') return;
-    if (!sportSlug.test(this.view.input)) {
-      this.view = { ...this.view, filterError: 'Enter a lowercase sport slug, such as badminton or table-tennis.' };
+    const { sport, location, date } = this.view.inputs;
+    const filters = { sport: sport || undefined, location: location || undefined, date: date || undefined };
+    const filterError = discoveryFilterError(filters);
+    if (filterError) {
+      this.view = { ...this.view, filterError };
       this.notify();
       return;
     }
-    this.view = { ...this.view, sport: this.view.input, filterError: undefined };
+    this.view = { ...this.view, filters, filterError: undefined };
     void this.refresh();
   }
 
-  clearSport() {
+  clearFilters() {
     if (!this.getSnapshot() || this.view.page.kind !== 'list') return;
-    this.view = { ...this.view, sport: undefined, input: '', filterError: undefined };
+    this.view = emptyView();
     void this.refresh();
   }
 
@@ -109,10 +113,10 @@ export class DiscoveryController {
     this.clearResult();
     const request = new AbortController();
     this.request = request;
-    const { page, sport } = this.view;
+    const { page, filters } = this.view;
     this.notify();
     const next: Page = page.kind === 'list'
-      ? { kind: 'list', result: loadResult(await access.list(sport, request.signal)) }
+      ? { kind: 'list', result: loadResult(await access.list(filters, request.signal)) }
       : { ...page, result: loadResult(await access.detail(page.id, request.signal)) };
     if (this.request !== request || request.signal.aborted) return;
     this.request = undefined;

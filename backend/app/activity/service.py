@@ -1,6 +1,6 @@
 from collections.abc import Iterator, Sequence
 from dataclasses import asdict, dataclass
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Literal, cast
 from uuid import UUID
 
@@ -63,10 +63,12 @@ class ActivityDiscovery:
     def __init__(self, sessions: sessionmaker[Session]) -> None:
         self._sessions = sessions
 
-    def list_available(self, sport: str | None) -> list[ActivityDetails]:
+    def list_available(
+        self, sport: str | None, *, location: str | None = None, start_date: date | None = None,
+    ) -> list[ActivityDetails]:
         with self._sessions() as session:
             available = []
-            for facts in read_discovery_facts(session, sport=sport):
+            for facts in read_discovery_facts(session, sport=sport, location=location, start_date=start_date):
                 details = project_activity(facts)
                 if details.availability.enrollment_availability == "available":
                     available.append(details)
