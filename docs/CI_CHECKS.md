@@ -1,4 +1,4 @@
-# Foundation checks
+# Foundation checks history
 
 The **Foundation checks** workflow runs for pull requests and pushes to `main`. Its independent backend and mobile jobs run on GitHub-hosted Ubuntu 24.04 runners with read-only repository access. Open the **Checks** tab of a pull request or select the run under **Actions → Foundation checks** to see which step failed.
 
@@ -8,15 +8,9 @@ The workflow pins `actions/checkout` v7.0.1 and `actions/setup-node` v7.2.0 to t
 
 ## Reproduce the backend job
 
-From the repository root, use Bash with Docker Compose v2 and OpenSSL available. On Windows, use Git Bash with Docker Desktop running.
+See [Run the automated checks](TESTING.md#run-the-automated-checks).
 
-```bash
-bash .github/scripts/check-backend.sh
-```
-
-The script builds the existing test image with Python 3.12.16 and the pinned backend dependencies. It starts PostgreSQL 18 in a unique Compose project with temporary storage, an internal network and no published ports. It generates a password and a database marker for each run, masks both on GitHub Actions, and bypasses the repository's local `.env`. The test fixture verifies the marker before preparing the database. The script tears down the isolated project and its test image after the checks.
-
-The full pytest suite runs with warnings treated as errors. A missing PostgreSQL test selection, skipped collection or skipped PostgreSQL test fails the job. The integration suite verifies the identity, venue and Activity revisions on PostgreSQL 18, including repeated upgrade, downgrade, re-upgrade, metadata checks and transaction rollback. It checks demo provisioning, `btree_gist` availability, and the same-court exclusion with direct writes, updates and independent concurrent transactions. Unit tests cover participant limits, price and Copenhagen DST validation. [Data access setup](DATA_ACCESS_SETUP.md#activity-schedule-storage)
+## Historical phase checks
 
 Final local P4.01 verification passed 311 backend tests, including 144 PostgreSQL cases, with zero skips. The P3.04 baseline passed 175 backend tests, including 103 PostgreSQL cases. The frozen mobile install, TypeScript, Expo compatibility and all 38 mobile tests also passed.
 
@@ -36,21 +30,7 @@ Local P5.03 verification passed 467 backend tests, including 273 PostgreSQL case
 
 ## Reproduce the mobile job
 
-With the project's pinned Node.js and npm versions active, run these checks from the repository root in PowerShell.
-
-```powershell
-Set-Location mobile
-$env:CI = 'true'
-$env:EXPO_NO_TELEMETRY = '1'
-$env:EXPO_NO_DOTENV = '1'
-npm ci --engine-strict
-git diff --exit-code -- package-lock.json
-npm run typecheck
-node node_modules/expo/bin/cli install --check
-npm test
-```
-
-The mobile job checks the locked installation, TypeScript, Expo package compatibility and the focused tests. It uses the same test files as `npm test` and fails when the Node test summary reports no passing tests, skipped tests or TODO tests. When reproducing locally with `npm test`, check the printed totals as well as the process exit code. Physical-device execution and trusted HTTPS are verified manually using the [Expo HTTPS verification record](EXPO_HTTPS_VERIFICATION.md).
+See [Run the automated checks](TESTING.md#run-the-automated-checks).
 
 ## Mobile dependency audit
 

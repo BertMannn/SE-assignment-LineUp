@@ -154,28 +154,17 @@ The Authentication Module uses `argon2-cffi==25.1.0`, a maintained Python 3.12-c
 
 ## Configure and test authentication
 
-The API container requires `DATABASE_URL`, `JWT_SIGNING_SECRET`, `JWT_ISSUER` and `JWT_AUDIENCE` for authentication. Use a distinct random signing key for each environment. From the repository root in PowerShell, generate a local key without printing it, set the issuer and audience, and recreate the API container. Keep the key server-side. To reuse it across container recreations, store it in the ignored root `.env` or provide it through the API process environment.
+Configure `DATABASE_URL`, `JWT_SIGNING_SECRET`, `JWT_ISSUER` and `JWT_AUDIENCE` before starting the API, following the [README](../README.md#1-configure-the-local-stack). After changing the ignored root `.env`, run `docker compose up -d api` to apply the environment. Keep the 32-byte signing key server-side and use a distinct key per environment.
 
-```powershell
-$env:JWT_SIGNING_SECRET = python -c "import secrets; print(secrets.token_hex(32))"
-$env:JWT_ISSUER = 'lineup'
-$env:JWT_AUDIENCE = 'lineup-mobile'
-docker compose up -d --build api
-```
+Missing or invalid authentication settings return `503 TEMPORARILY_UNAVAILABLE` for otherwise valid registration and login requests and when a Bearer credential requires verification. A missing or malformed authorization header still returns its `401` Bearer challenge. The unversioned `GET /health` remains database-independent and returns `{"status":"ok"}`. The container disables Uvicorn access logging to avoid recording credentials accidentally sent in request URLs.
 
-The key is 32 random bytes encoded as 64 hexadecimal characters. Missing or invalid authentication settings return `503 TEMPORARILY_UNAVAILABLE` for otherwise valid registration and login requests and when a Bearer credential requires verification. A missing or malformed authorization header still returns its `401` Bearer challenge. The unversioned `GET /health` remains database-independent and returns `{"status":"ok"}`. The container disables Uvicorn access logging to avoid recording credentials accidentally sent in request URLs.
-
-| Endpoint | Behavior |
-|---|---|
-| `POST /api/v1/auth/register` | Accepts `email` and a 15–128 character password. Returns `201` with the public player account. The transaction inserts the player against the canonical email constraint and returns `409 EMAIL_ALREADY_REGISTERED` on an email collision. |
-| `POST /api/v1/auth/login` | Accepts `email` and a 1–128 character password for either role. Returns the signed JWT session and `Cache-Control: no-store`. Unknown accounts and incorrect passwords receive the same `401 INVALID_CREDENTIALS`. |
-| `GET /api/v1/me` | Returns the public account, including its current role and venue assignment from PostgreSQL. Missing or invalid Bearer credentials receive a `401` with a Bearer challenge. |
+See the [authentication contract](API_CONTRACTS.md#authentication-module) for request fields, statuses, and public errors.
 
 Versioned routes use the approved `data` and `error` envelopes. The shared route handler returns fixed English messages and uses declared input names for any validation field details. Registration validates mailbox syntax without DNS checks and accepts the reserved `.test` domain for demonstration accounts. It uses only the canonical email produced by PostgreSQL for identity. Login uses that same PostgreSQL helper, so credential lookup works for previously provisioned addresses. Passwords are verified with their original characters. Verification accepts the LineUp Argon2id profile described above. A randomly generated in-memory dummy hash supplies bounded verification for missing, malformed or unsupported credential records.
 
 PyJWT `2.15.1` uses HS256 with the server-only key for issuance and verification in this single backend. The token carries only `sub` (canonical account UUID), `iss`, `aud` and `exp`. The verifier pins the algorithm, requires the claims, and checks their types. It compares the integer expiry in UTC seconds against the same clock used for issuance and rejects tokens at or after expiry. The original lifetime is 60 minutes. The account must still exist on each protected request, and the token otherwise remains valid until its original expiry under the configured key. [PyJWT API reference](https://pyjwt.readthedocs.io/en/latest/api.html)
 
-Run `bash .github/scripts/check-backend.sh` for isolated HTTP contract tests using generated keys and a verified disposable database. Use certificate-validated HTTPS and disposable credentials for any live local authentication test. P3.02 supplies backend evidence for FR-01, FR-03, NFR-04, NFR-10, UC-02–03 and ADR-001–002. Physical-device authentication over trusted HTTPS remains part of P3.04. [Local HTTPS setup](LOCAL_HTTPS.md) · [API contracts](API_CONTRACTS.md) · [CI checks](CI_CHECKS.md)
+Run `bash .github/scripts/check-backend.sh` for isolated HTTP contract tests using generated keys and a verified disposable database. Use certificate-validated HTTPS and disposable credentials for any live local authentication test. P3.02 supplies backend evidence for FR-01, FR-03, NFR-04, NFR-10, UC-02–03 and ADR-001–002. P3.04 separately recorded [physical-device authentication over trusted HTTPS](EXPO_HTTPS_VERIFICATION.md#p304-device-evidence). [Local HTTPS setup](LOCAL_HTTPS.md) · [API contracts](API_CONTRACTS.md) · [CI checks](CI_CHECKS.md)
 
 ## Role and venue authorization
 

@@ -16,6 +16,7 @@ This document records the approved design from Tasks 1.3.1 and 1.3.2, including 
 | Payment | Identity, collection amount, workflow state, and collection context. | Belongs to one enrollment. An initial run has one Payment for each cohort member. A confirmed-activity join has a Payment outside any run. A surviving enrollment may participate in a later run after reversal. | FR-28–31, FR-37, FR-41, FR-45–46, NFR-07, NFR-13, UC-01, UC-07 |
 | PaymentAttempt | Identity for idempotent submission, original or additional attempt, outcome, and provider reference when available. | Belongs to one Payment, which has at most two collection attempts. Replaying a submission preserves the attempt identity. | FR-30, FR-37–39, FR-45, NFR-07, NFR-13, UC-01 |
 | PaymentAdjustment | Identity for idempotent submission, Refund or Reversal kind, full charge amount, outcome, and provider reference when available. | Targets exactly one successful charge attempt. At most one logical full adjustment applies to that charge. A charge and its adjustment retain separate outcomes. | FR-40, FR-45, NFR-07, NFR-13, UC-01, UC-06 |
+| Notification | Confirmation, activity cancellation, or terminal payment failure event with a creation time. | Belongs to one enrollment, which identifies the player and activity. At most one event of each type per enrollment. | FR-33–35, FR-43, UC-08 |
 
 ```mermaid
 classDiagram
@@ -24,6 +25,7 @@ classDiagram
     Court "1" -- "0..*" Activity : hosts
     User "1" -- "0..*" Enrollment : participates as player
     Activity "1" -- "0..*" Enrollment : has
+    Enrollment "1" -- "0..*" Notification : receives
     User "1" -- "0..*" PaymentMethod : registers as player
     Enrollment "0..*" --> "1" PaymentMethod : selects
     Activity "1" -- "0..*" ConfirmationRun : initial confirmation history
@@ -48,6 +50,6 @@ Activity confirmation, enrollment window, capacity, individual participation, an
 
 Enrollment coordinates ConfirmationRun, Activity owns its confirmation transition, and Payment owns payment operations and outcomes. **Payment Integration provides `IPaymentProvider`, and the Payment Module requires it.** The Deadline Scheduler delegates operations using the existing module boundaries. The simulator handles no real money or card credentials. Its operation identities and outcomes must survive backend restarts, including missed responses and races with stopping collection. Provider records belong to the integration boundary. (ADR-001–003, NFR-05, NFR-07, NFR-12–13)
 
-## Optional scope
+## Delivered and deferred scope
 
-Notifications would add a player-owned record if implemented (FR-33–35, FR-43, UC-08). Location and date filters, a full label, and manager monitoring use existing concepts (FR-15–16, FR-22, FR-36, UC-04, UC-09). Manager registration and activity editing add optional workflows (FR-02, FR-12, UC-02, UC-12). Preconfigured venues and courts support publication while venue and court administration stays outside prototype scope (FR-05–08, UC-11).
+P9.03 persists notifications using the enrollment to resolve the player and activity. Location and date filters, the Full label, and venue monitoring use existing entities (FR-15–16, FR-22, FR-36, UC-04, UC-09). Public manager registration and activity editing are deferred (FR-02, FR-12, UC-02, UC-12). Preconfigured venues and courts support publication. Facility administration is outside the prototype scope (FR-05–08, UC-11).

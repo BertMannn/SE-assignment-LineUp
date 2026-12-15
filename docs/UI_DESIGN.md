@@ -1,6 +1,6 @@
 # UI design — implementation guidance
 
-Based on LineUp report version (15), Section 7. The following descriptions reconcile the proposed wireframes with approved requirements. They are not new requirements or a claim that the original images have been corrected.
+Based on LineUp report version (15), Section 7. This guide records how the prototype applies the report wireframes and approved requirements.
 
 REQUIREMENTS.md takes precedence over wireframes. Consult BUSINESS_RULES.md for domain rules. Should/Could features remain optional. Desktop concepts are outside the current mobile prototype. Use English labels (NFR-10), distinguish activity confirmation from enrollment availability and payment status, and never collect real card credentials.
 
@@ -9,7 +9,7 @@ REQUIREMENTS.md takes precedence over wireframes. Consult BUSINESS_RULES.md for 
 Purpose: authenticate players and venue managers and provide role-appropriate access.
 
 - Email and password fields; sign-in action; validation and authentication feedback.
-- Navigation to player registration (email and password, FR-01). Manager registration is Could (FR-02); preconfigured manager accounts suffice.
+- Navigation to player registration (email and password, FR-01). Manager registration (FR-02, Could) is deferred. Managers use seeded accounts.
 - Route to the appropriate role's interface after authentication.
 
 Related: UC-03; entry point to UC-02.
@@ -20,7 +20,7 @@ Purpose: help Derek, Sophia, Totti and Sebastian find suitable activities withou
 
 - Available activity cards with sport, venue, scheduled time, price per player, participant count and remaining places.
 - Sport filter (Must); location and date filters (Should).
-- Navigation to activity details; Discover, My Games and Profile navigation as proposed in the wireframes. Profile is a navigation concept, not authorization for unrelated account-management features.
+- The player shell provides activity details through Discover, plus My Games, Notifications and Account.
 
 Related: UC-04.
 
@@ -31,7 +31,7 @@ Purpose: provide the information needed to decide whether to join.
 - Sport, venue, court/field, location, date, start/end time, cost per player, minimum required participants, maximum capacity, current enrollment count, enrollment deadline and confirmation status (FR-17).
 - Show cancellation deadline and conditions to support informed enrollment and cancellation (FR-24).
 - Join activity action; reflect eligibility and unavailable states. Backend remains authoritative.
-- For pending activities, reaching minimum participants triggers payment collection; confirmation requires successful required payments. Maximum capacity is not the payment threshold. Joining an already confirmed activity triggers immediate collection (FR-28–31, FR-41).
+- For pending activities, reaching the minimum participant threshold starts collection. Confirmation requires successful collection of the required payments. For an already confirmed activity, accepting a new join starts collection for that player (FR-28–31, FR-41). Use this rule in place of the wireframe's reference to a full activity.
 
 Related: UC-04, UC-01.
 
@@ -41,7 +41,7 @@ Purpose: review activity details and payment conditions before enrollment.
 
 - Summary of activity and cost per player.
 - Simulated payment method registration or selection; no real card data or money transfer (FR-27, NFR-05, ADR-003).
-- Explain conditional collection at minimum enrollment and immediate collection for already confirmed activities. Explain cancellation conditions.
+- Explain when collection starts and when cancellation is available.
 - Confirm enrollment action; show the actual result and navigate to My Games where appropriate. Display payment or enrollment failures without implying confirmation prematurely.
 
 Related: UC-01, UC-10.
@@ -50,34 +50,33 @@ Related: UC-01, UC-10.
 
 Purpose: view enrolled activities and track commitments.
 
-- Upcoming and past activity tabs as proposed; activity cards with sport, venue, court, date/time and participant count.
+- My Games lists enrollment history in a single view, with sport, venue, court, date/time and participant count on the cards. The wireframe's separate upcoming and past tabs remain a design concept.
 - Separate activity confirmation status and individual enrollment payment status (FR-23, FR-30, FR-32).
 - Cancellation action for eligible enrollments before the cancellation deadline, unavailable during activity payment processing. Explain refund conditions for paid enrollments (FR-24, FR-40, FR-52).
-- In-app updates and notifications for confirmation, cancellation and payment failure if Should features are implemented (FR-33–35, FR-43).
+- In-app notifications for confirmation, activity cancellation and terminal payment failure (FR-33–35, FR-43).
 
-Related: UC-06, UC-07, UC-08 (optional).
+Related: UC-06, UC-07, UC-08 (Should, delivered).
 
 ## 7.6 Venue manager dashboard
 
-Purpose: support Henrik's publication workflow and, where implemented, monitoring of venue activities.
+Purpose: support Henrik's publication and venue monitoring workflows.
 
 - Venue identity and mobile navigation; publish new activity action (Must).
 - The Venue screen opens venue monitoring alongside publication. Activity cards include sport, court, Copenhagen schedule, price, enrollment count, capacity, minimum required enrollment, and separate confirmation and enrollment availability labels. The list includes unavailable and historical activities. FR-36, UC-09.
-- Modify activity action only if FR-12 (Could) is implemented and no players have enrolled.
+- Activity editing (FR-12, Could) is deferred.
 - All restricted operations must enforce role and venue authorization on the backend (FR-04, NFR-11).
 
-Related: UC-05, UC-09 (optional), UC-12 (optional).
+Related: UC-05, UC-09 (Should, delivered), UC-12 (Could, deferred).
 
 ## 7.7 Create and edit sports activities
 
-Purpose: publish activities and optionally modify them before any players have enrolled.
+Purpose: publish activities on an authorized court. Pre-enrollment editing is deferred.
 
 - Sport and court/field selectors using preconfigured venue data.
 - Date, start time, end time, minimum required participants, maximum participant capacity, participation cost per player, enrollment deadline and cancellation deadline (FR-09).
 - Publish activity action; validation feedback for invalid participant limits, overlapping court activities and invalid deadlines or end time (FR-10–11, FR-47–49).
-- Edit action and eligibility feedback only if FR-12 is implemented. No draft-saving functionality is specified.
 
-Related: UC-05, UC-12 (optional).
+Related: UC-05, UC-12 (Could, deferred).
 
 ## Visual references
 

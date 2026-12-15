@@ -1,18 +1,10 @@
-# Mobile setup
+# Mobile behavior and device checks
 
 LineUp checks for a saved session, then opens Sign in or the current account's role shell. **Backend health** remains available as a development diagnostic from either shell and before sign-in. Safe-area insets use the native module included in Expo Go on iOS and Android. [Expo SDK 58 safe-area documentation](https://docs.expo.dev/versions/v58.0.0/sdk/safe-area-context/)
 
 ## Open in Expo Go
 
-From the repository root in PowerShell, with Node.js 22.23.5 and npm 11.17.0 active:
-
-```powershell
-Set-Location mobile
-npm.cmd ci --engine-strict
-node node_modules/expo/bin/cli start --go --lan
-```
-
-If Expo Go requests authentication, run `node node_modules/expo/bin/cli login` and use the same Expo account on the iPhone. Connect both devices to the same Wi-Fi and scan the Metro QR code. On an installation without a saved session, LineUp opens **Sign in**. Tap **Backend health** for the diagnostic. Record the device OS and Expo Go version when testing. [Expo Go device setup](https://docs.expo.dev/get-started/start-developing/#open-the-app-on-your-device)
+Follow the [README](../README.md#3-trust-https-and-sign-in) to start Expo Go and verify an authenticated session. If Expo Go requests authentication, run `node node_modules/expo/bin/cli login` from `mobile/` and use the same Expo account on the device. Record the device OS and Expo Go version when testing.
 
 ## Verify the health screen
 
@@ -28,13 +20,13 @@ LineUp pins SecureStore 58.0.4. Expo Go includes the SecureStore native module f
 
 The session controller serializes native storage operations and ignores superseded requests. Startup, a return to the foreground and the estimated expiry trigger a current-account check. Role changes delivered by the backend update the shell. The expiry timer schedules a check and the backend decides whether the token is still valid. Temporary network, TLS or server failures keep the saved token and show **Retry session check** without opening the role shell. An approved invalid-authentication response removes the token. Sign out clears the in-memory session immediately, cancels requests and queues deletion after any pending write. If deletion fails, retry before closing the app. A failed native deletion can leave the token available to a fresh launch until removal or expiry. Local logout leaves an existing server token valid until its original expiry.
 
-Run `npm test` from `mobile/` for the HTTP client, session, role navigation and health checks. The request and SecureStore adapters are mocked in this suite. On 8 December 2026, the operator verified physical iPhone authentication over trusted HTTPS, SecureStore restoration after a full Expo Go restart, logout across restart and manual recovery from a connection failure. [CI checks](CI_CHECKS.md) · [P3.04 physical-device evidence](EXPO_HTTPS_VERIFICATION.md#p304-device-evidence)
+Run `npm test` from `mobile/` for the HTTP client, session, role navigation and health checks. The request and SecureStore adapters are mocked in this suite. On 8 December 2026, the operator verified physical iPhone authentication over trusted HTTPS, SecureStore restoration after a full Expo Go restart, logout across restart and manual recovery from a connection failure. [Automated checks](TESTING.md#run-the-automated-checks) · [P3.04 physical-device evidence](EXPO_HTTPS_VERIFICATION.md#p304-device-evidence)
 
 ## Discover and inspect activities
 
-Sign in as a Player and open **Discover**. The app preserves the backend's Available-only ordering. Enter a lowercase sport slug such as `table-tennis` and tap **Apply sport filter**, or tap **All sports** to clear the filter. **Refresh activities** checks the active filter again. Empty results, connection failures and validation feedback appear in English. [Activity API](API_CONTRACTS.md#activity-and-venue-modules)
+Sign in as a Player and open **Discover**. The app preserves the backend's Available-only ordering. Use **Apply filters** to combine sport, location and Copenhagen date, or **Clear filters** to reset. **Refresh activities** checks the active filter again. Empty results, connection failures and validation feedback appear in English. [Activity API](API_CONTRACTS.md#activity-and-venue-modules)
 
-Tap a card to fetch its current details. The detail screen shows Copenhagen time with UTC offsets, exact DKK prices, participant limits and counts, confirmation status, and enrollment availability. A stale card can open with updated availability, and **Back to Discover** refreshes the prior filter. **Join activity** is disabled in this prototype checkpoint. [iPhone checklist](EXPO_HTTPS_VERIFICATION.md#p503-iphone-discovery-checkpoint)
+Tap a card to fetch its current details. The detail screen shows Copenhagen time with UTC offsets, exact DKK prices, participant limits and counts, confirmation status, and enrollment availability. A stale card can open with updated availability, and **Back to Discover** refreshes the prior filter. **Join activity** is available for eligible activities when an owned simulated method is selected. [iPhone checklist](EXPO_HTTPS_VERIFICATION.md#p503-iphone-discovery-checkpoint)
 
 Foreground session checks hide activity data and cancel pending discovery reads. For the same verified Player, the filter and selected activity stay in memory and the visible screen refreshes. Sign-out, account changes, and role changes clear the discovery state. Discovery uses the account's existing HTTPS transport and Bearer session. [P5.03 test evidence](TESTING.md#p503-mobile-discovery)
 
@@ -50,7 +42,7 @@ P4.03 covers FR-04, FR-09–FR-11, FR-47–FR-49, NFR-10–NFR-11, UC-05 and ADR
 
 ## Physical-device evidence
 
-The project owner verified LineUp on a physical iPhone running iOS 27.2 and Expo Go 58.0.5, connected over Metro LAN to the Windows development host. LineUp opened to **Discover**, both tabs worked, missing configuration displayed the expected message, and an unreachable HTTPS origin displayed **Unable to reach the backend over HTTPS.** **Retry** worked without crashing. The owner captured three screenshots. P2.07 subsequently verified trusted backend HTTPS on the iPhone 17. Android physical-device execution remains pending. [P2.07 device evidence](EXPO_HTTPS_VERIFICATION.md#expo-go-evidence)
+At the P2.05 checkpoint, the project owner verified LineUp on a physical iPhone running iOS 27.2 and Expo Go 58.0.5, connected over Metro LAN to the Windows development host. LineUp opened to **Discover**, both tabs worked, missing configuration displayed the expected message, and an unreachable HTTPS origin displayed **Unable to reach the backend over HTTPS.** **Retry** worked without crashing. The owner captured three screenshots. P2.07 subsequently verified trusted backend HTTPS on the iPhone 17. Android physical-device execution remains pending. [P2.07 device evidence](EXPO_HTTPS_VERIFICATION.md#expo-go-evidence)
 
 Use the [local HTTPS guide](LOCAL_HTTPS.md) to prepare the iPhone and set its API origin.
 
@@ -58,4 +50,4 @@ Use the [local HTTPS guide](LOCAL_HTTPS.md) to prepare the iPhone and set its AP
 
 Sign in as a Player and open **Account → Payment methods**. The app lists owned simulated methods in registration order. Use **Register simulated method** to create a method and tap a listed method to select it. Selection stays in memory for the current Player and is reconciled against the refreshed list after a successful session check. Sign-out, account changes, and role changes clear it.
 
-If registration has an uncertain outcome, the app refreshes the list without resending the POST. If that refresh fails, use **Refresh methods**. Registration becomes available again after a successful refresh. Check for the earlier method before choosing whether to register another. The screen collects no card information and processes no real payments. Join activity remains disabled at this checkpoint. [Approved Payment API](API_CONTRACTS.md#payment-module) · [iPhone checkpoint](EXPO_HTTPS_VERIFICATION.md#p603-iphone-payment-methods-checkpoint)
+If registration has an uncertain outcome, the app refreshes the list without resending the POST. If that refresh fails, use **Refresh methods**. Registration becomes available again after a successful refresh. Check for the earlier method before choosing whether to register another. The screen collects no card information and processes no real payments. [Approved Payment API](API_CONTRACTS.md#payment-module) · [iPhone checkpoint](EXPO_HTTPS_VERIFICATION.md#p603-iphone-payment-methods-checkpoint)

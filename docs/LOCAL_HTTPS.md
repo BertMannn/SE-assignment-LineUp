@@ -1,20 +1,20 @@
-# P2.06 local HTTPS
+# Local HTTPS
 
 The official `caddy:2.11.9-alpine` image pins the Caddy patch version and runs as a Linux container on Docker Desktop. Caddy issues a certificate for `LOCAL_TLS_HOST` from its internal CA and forwards request paths to `api:8000`. Only Caddy joins both the ingress bridge and the internal backend bridge. Only TCP 8443 on the selected Windows LAN address is published. Caddy accepts HTTPS on container port 443, with HTTP redirects and the admin listener disabled. [Official Caddy image](https://hub.docker.com/_/caddy) · [Caddy local HTTPS](https://caddyserver.com/docs/automatic-https#local-https) · [Docker Desktop networking](https://docs.docker.com/desktop/features/networking/)
 
 ## Select the LAN endpoint and start Compose
 
 1. Run `ipconfig` on Windows. Use the private IPv4 from the active Wi-Fi or Ethernet adapter that shares the iPhone's LAN. Virtual adapters, loopback addresses, and wildcard addresses are unsuitable for the phone.
-2. In the ignored root `.env`, set `LOCAL_TLS_HOST` to that IPv4 address, with no scheme, port, or path. If you have a hostname that resolves to the same address on both devices, use it as `LOCAL_TLS_HOST` and set `LOCAL_TLS_BIND_IP` to the Windows LAN IPv4. An empty bind override uses `LOCAL_TLS_HOST`, and Compose rejects an empty TLS host. Use a specific LAN address for the bind. Set `POSTGRES_PASSWORD` as described in the [Compose setup](LOCAL_COMPOSE.md).
+2. In the ignored root `.env`, set `LOCAL_TLS_HOST` to that IPv4 address, with no scheme, port, or path. If you have a hostname that resolves to the same address on both devices, use it as `LOCAL_TLS_HOST` and set `LOCAL_TLS_BIND_IP` to the Windows LAN IPv4. An empty bind override uses `LOCAL_TLS_HOST`, and Compose rejects an empty TLS host. Use a specific LAN address for the bind. Configure the database and JWT settings in the [README](../README.md#1-configure-the-local-stack).
 3. If Windows blocks access from the phone, check Windows Defender Firewall and the Wi-Fi network profile. Use a trusted private network and, if a rule is needed, scope inbound TCP 8443 to the selected local address, Private profile, and the phone or local subnet. Check for Wi-Fi client isolation if both devices are connected but cannot reach one another. Keep the port local to the LAN and avoid router port forwarding. [Docker Desktop firewall behavior](https://docs.docker.com/desktop/features/networking/#firewalls-and-endpoint-protection)
 
-From the repository root in PowerShell:
+Start and migrate the stack using the [README](../README.md#2-start-the-stack-and-seed-managers). Compose waits for an authenticated PostgreSQL TCP probe before starting the API. The API container health check is a separate liveness probe. Neither the API nor PostgreSQL has a host port mapping.
+
+For Caddy configuration and API-container liveness diagnostics, run:
 
 ```powershell
-docker compose config --quiet
-docker compose up --build --wait
 docker compose exec -T caddy caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
-docker compose ps
+docker compose exec -T api python -c "from urllib.request import urlopen; response = urlopen('http://127.0.0.1:8000/health', timeout=2); print(response.status, response.read().decode())"
 ```
 
 ## Export the public CA and verify from Windows
@@ -61,8 +61,15 @@ $lineupOpenSsl = 'C:/Program Files/Git/usr/bin/openssl.exe'
 
 ## Prepare the iPhone for Expo Go
 
-1. Convert the exported public certificate for transfer if needed. Run `& $lineupOpenSsl x509 -in $lineupCa -outform DER -out infra/certs/lineup-local-ca.cer`. Transfer only that public `.cer` using a private method you control. Compare the SHA-256 of the transferred file against the host export before installation. [Fingerprint comparison](EXPO_HTTPS_VERIFICATION.md#controlled-iphone-check)
-2. On the iPhone used in P2.05 (iOS 27.2 and Expo Go 58.0.5), open the certificate. Open **Profile Downloaded** in Settings or select the downloaded profile under **Settings → General → VPN & Device Management**. Tap **Install** and follow the prompts. Then go to **Settings → General → About → Certificate Trust Settings** and enable full trust for the imported root.
+1. Convert the exported public root to DER and compute its fingerprint. Run these commands from the repository root in PowerShell:
+
+   ```powershell
+   py -3.12 -c "from pathlib import Path; import ssl; p = Path('infra/certs/lineup-local-ca.crt'); p.with_suffix('.cer').write_bytes(ssl.PEM_cert_to_DER_cert(p.read_text()))"
+   Get-FileHash infra/certs/lineup-local-ca.cer -Algorithm SHA256
+   ```
+
+   Transfer only the public `.cer` using a private method you control. Compare the transferred file's SHA-256 with the host's DER fingerprint before installation. [Fingerprint comparison](EXPO_HTTPS_VERIFICATION.md#controlled-iphone-check)
+2. On the iPhone, open the certificate. Open **Profile Downloaded** in Settings or select the downloaded profile under **Settings → General → VPN & Device Management**. Tap **Install** and follow the prompts. Then go to **Settings → General → About → Certificate Trust Settings** and enable full trust for the imported root.
 3. Set `EXPO_PUBLIC_API_BASE_URL` in ignored `mobile/.env` to `https://<LOCAL_TLS_HOST>:8443`, using the exact address or hostname in the certificate. Reload LineUp and check **Backend health**. The planned Android fallback, if Expo Go cannot trust the local CA, is an Android development build with a debug-only CA trust configuration. [Mobile setup](MOBILE_SETUP.md) · [Apple certificate trust](https://support.apple.com/en-ie/102390) · [Android debug-only trust settings](https://developer.android.com/privacy-and-security/security-config#DebugOverrides)
 
 P2.07 successfully verified trusted Expo HTTPS on a physical iPhone 17 on December 4, 2026. Expo Go also rejected the connection with full trust disabled. P2.09 reproduced trusted HTTPS from a fresh clone with its own local CA. [P2.07 device evidence](EXPO_HTTPS_VERIFICATION.md#expo-go-evidence)
@@ -73,7 +80,7 @@ Full trust allows the iPhone to accept TLS certificates issued by that CA for ot
 
 If the Windows LAN address changes, update the TLS identity or DNS record, the bind IP if set, and the mobile origin as appropriate. Recreate Caddy with `docker compose up -d caddy`. Caddy issues and renews leaf certificates under the persisted CA. The client must use the exact certificate identity even when the proxy is reachable by another address. For startup issues, check `docker compose logs caddy`, verify the address still belongs to the Windows host, and check whether 8443 is already in use.
 
-`docker compose down` retains both the Caddy and PostgreSQL named volumes. Removing Caddy's `caddy_data` volume removes the stored CA identity, so the next start creates a root that must be exported and trusted again. Remove stale trust from test devices when retiring a root. Avoid `docker compose down --volumes` for ordinary shutdown because it also deletes PostgreSQL data. [Caddy certificate storage](https://caddyserver.com/docs/automatic-https#local-https)
+`docker compose down` retains both the Caddy and PostgreSQL named volumes. PostgreSQL reads its initial role, password, and database settings when `postgres_data` is empty. The PostgreSQL 18 image stores its cluster under `/var/lib/postgresql/18/docker` inside that volume. Removing Caddy's `caddy_data` volume removes the stored CA identity, so the next start creates a root that must be exported and trusted again. Remove stale trust from test devices when retiring a root. Avoid `docker compose down --volumes` for ordinary shutdown because it also deletes PostgreSQL data. [Caddy certificate storage](https://caddyserver.com/docs/automatic-https#local-https)
 
 ## P2.09 fresh-clone verification
 

@@ -88,7 +88,7 @@ A `201` means the enrollment committed. Collection and activity confirmation can
 
 | Method and path | Purpose, authorization, and input | Success and endpoint-specific errors | Traceability |
 |---|---|---|---|
-| `GET /me/notifications` | Player. List the current player's notifications. No inputs. Sort by creation time descending, then UUID ascending. | `200 Notification[]` with `id: UUID`, `type: activity_confirmed, activity_cancelled, or payment_failed`, `activity_id: UUID` and `created_at: UTC timestamp`. Common errors apply. | FR-33–35, FR-43, NFR-10, UC-08, ADR-001–002 |
+| `GET /me/notifications` | Player. List the current player's notifications. No inputs. Sort by creation time descending, then UUID ascending. | `200 Notification[]` with `id: UUID`, `type` (`activity_confirmed`, `activity_cancelled`, or `payment_failed`), `activity_id: UUID` and `created_at: UTC timestamp`. Common errors apply. | FR-33–35, FR-43, NFR-10, UC-08, ADR-001–002 |
 
 Confirmation and cancellation notify each enrolled player holding a place at the transition. Payment failure notifies the affected player when collection reaches Failed after the allowed retry. The list has no read or unread state. Activity context is available through the existing activity detail endpoint.
 
