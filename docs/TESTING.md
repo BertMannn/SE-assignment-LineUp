@@ -2,6 +2,36 @@
 
 The [approved requirements](REQUIREMENTS.md), [architecture](ARCHITECTURE.md) and SDU exam template guide the strategy. The phase records below document execution and link to primary evidence. The [P9.01 verification record](P901_MUST_VERIFICATION.md) consolidates the Must-have results.
 
+## Run the automated checks
+
+The [Foundation checks workflow](../.github/workflows/foundation.yml) runs separate backend and mobile jobs on pull requests and pushes to `main`.
+
+From the repository root in Git Bash or a POSIX shell with Docker Compose v2 and OpenSSL:
+
+```bash
+bash .github/scripts/check-backend.sh
+```
+
+The script runs pytest with warnings treated as errors and requires the PostgreSQL tests to run without skips. It creates a unique disposable Compose project, verifies the database marker, bypasses the development `.env`, and cleans up its own resources. A host pytest run that skips PostgreSQL is partial. See the [PostgreSQL test setup](DATA_ACCESS_SETUP.md#run-the-postgresql-integration-suite).
+
+In a PowerShell terminal at the repository root with the pinned Node and npm versions:
+
+```powershell
+Set-Location mobile
+$env:CI = 'true'
+$env:EXPO_NO_TELEMETRY = '1'
+$env:EXPO_NO_DOTENV = '1'
+npm.cmd ci --engine-strict
+git diff --exit-code -- package-lock.json
+npm.cmd run typecheck
+node node_modules/expo/bin/cli install --check
+npm.cmd test
+```
+
+Check the local test summary for passes and zero failures, skips, or TODOs. CI enforces these conditions. Device HTTPS and integrated journeys use separate [manual verification](EXPO_HTTPS_VERIFICATION.md).
+
+The latest hosted verification of the submission baseline is the [successful P9.06 merge run](https://github.com/BertMannn/SE-assignment-LineUp/actions/runs/49478891059) on `18e821e`. The [CI record](CI_CHECKS.md) preserves earlier runs and dependency findings. Phase records below describe their own historical environments and test totals.
+
 ## Test levels
 
 - Unit: scheduling validation, enrollment eligibility, lifecycle transitions, simulated payment outcomes. Plan at least four tests on problematic parts and explain why those parts are problematic (the exam checklist says four; detailed section says three).
