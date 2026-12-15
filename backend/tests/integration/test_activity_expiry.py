@@ -10,6 +10,7 @@ from sqlalchemy import event, select, update
 from app import main
 from app.activity.service import lock_activity_for_enrollment
 from app.data_access.models import Activity, Enrollment, Payment
+from app.data_access.notifications import read_notifications
 from app.enrollment.compensation import EnrollmentCompensation
 from app.enrollment.service import EnrollmentAdmission, expire_unconfirmed_activity
 from app.integrations.payment_provider import PaymentProviderUnavailable, SimulatedPaymentProvider
@@ -58,6 +59,9 @@ def test_due_pending_and_legacy_cancelled_enrollments_expire_once(
     assert before_repeat[3:] == ([], [], [])
     assert not worker.run_pass()
     assert snapshot(migrated_database) == before_repeat
+    with postgres_sessions() as session:
+        notice, = read_notifications(session, request_join.player)
+        assert (notice.type, notice.activity_id) == ("activity_cancelled", request_join.activity)
 
 
 @pytest.mark.anyio

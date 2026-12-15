@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.activity.service import read_activity_availability
 from app.data_access.models import Activity, ConfirmationRun, Enrollment, Payment, PaymentAttempt
+from app.data_access.notifications import read_notifications
 from app.enrollment import confirmation
 from app.enrollment.charge_dispatch import EnrollmentChargeDispatch
 from app.enrollment.confirmation import EnrollmentConfirmation
@@ -90,6 +91,11 @@ def test_all_cohort_members_must_succeed_before_confirmation(make_cohort, postgr
             else:
                 assert (state, run.state, run.settled_at) == ("confirmed", "succeeded", attempt.resolved_at)
             assert run.failure_reason is None
+            for recipient in members:
+                notices = read_notifications(session, recipient.join.player)
+                assert [notice.type for notice in notices] == (
+                    ["activity_confirmed"] if index == len(members) else []
+                )
 
 
 def test_one_additional_attempt_is_dispatched_after_commit_with_same_payment_and_method(
@@ -116,6 +122,7 @@ def test_one_additional_attempt_is_dispatched_after_commit_with_same_payment_and
                 assert attempts[-1].state == "in_flight"
                 if requests:
                     assert attempts[0].state == "declined"
+                assert read_notifications(session, member.join.player) == []
                 assert request.operation_key == f"charge:{attempts[-1].id}"
             requests.append(request)
             return super().submit_charge(request)
@@ -171,6 +178,10 @@ def test_terminal_decline_releases_once_and_remaining_members_finish_before_comp
         assert (availability.participant_count, availability.enrollment_availability) == (2, "payment_processing")
     before = snapshot(migrated_database)
     assert workflow.apply_outcome(activity, second_id, terminal) is None
+    with postgres_sessions() as session:
+        notice, = read_notifications(session, failed.join.player)
+        assert (notice.type, notice.activity_id, notice.created_at) == ("payment_failed", activity, enrollment.ended_at)
+        assert read_notifications(session, retried.join.player) == []
     assert snapshot(migrated_database) == before
     reject(EnrollmentAdmission(postgres_sessions), replace(failed.join, identity=uuid4()), "ACTIVITY_PAYMENT_PROCESSING")
 
@@ -510,6 +521,8 @@ def test_outcome_application_failure_rolls_back_domain_writes_and_allows_ledger_
     assert snapshot(migrated_database) == before
     assert ledger_rows(migrated_database) == ledger_before
     fresh_workflow, fresh_dispatch = services(postgres_sessions)
+    with postgres_sessions() as session:
+        assert read_notifications(session, member.join.player) == []
     assert fresh_dispatch.dispatch(activity, attempt_id) == result
     additional = fresh_workflow.apply_outcome(activity, attempt_id, result)
     assert (additional is not None) == (scenario == "first_decline")

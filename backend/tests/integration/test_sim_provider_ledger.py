@@ -57,7 +57,7 @@ def test_ledger_revision_round_trip_preserves_domain_history(postgres_engine, al
         connection.execute(ATTEMPTS.insert(), attempt_values(payment["id"]))
         original = {
             table: connection.execute(select(table).order_by(table.c.id)).all()
-            for table in Base.metadata.sorted_tables if table.name not in {OPERATIONS.name, "payment_adjustments"}
+            for table in Base.metadata.sorted_tables if table.name in inspect(connection).get_table_names()
         }
         domain_schema = set(inspect(connection).get_table_names())
         command.upgrade(alembic_config, ledger_revision)

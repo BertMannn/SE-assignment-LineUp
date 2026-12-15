@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from app.activity.service import confirm_activity, lock_activity_for_enrollment
 from app.data_access.activities import database_clock
 from app.data_access.adjustments import CompensationCharge, read_compensation_charges
+from app.data_access.notifications import record_notifications
 from app.data_access.payments import ChargeContext, read_charge, read_confirmation_cohort
 from app.data_access.recovery import request_recovery
 from app.modules.payment import ChargeOutcomeRejected, ChargeResult, Payment, request_adjustments
@@ -110,6 +111,9 @@ class EnrollmentConfirmation:
                         confirm_activity(activity)
                         run.state = "succeeded"
                         run.settled_at = checked_at
+                        record_notifications(
+                            session, (member.enrollment.id for member in cohort), "activity_confirmed", checked_at,
+                        )
             if run.state == "compensating":
                 request_adjustments(session, read_compensation_charges(session, run.id), checked_at, kind="reversal")
                 request_recovery(session)
@@ -125,4 +129,5 @@ class EnrollmentConfirmation:
         if charge.payment.state == "failed" and charge.enrollment.participation_state == "holding_place":
             charge.enrollment.participation_state = "removed_for_payment_failure"
             charge.enrollment.ended_at = checked_at
+            record_notifications(session, [charge.enrollment.id], "payment_failed", checked_at)
         return additional_id

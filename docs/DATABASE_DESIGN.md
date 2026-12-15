@@ -19,7 +19,9 @@ The schema has **ten domain tables and one integration-owned simulator table**. 
 | `payment_attempts` | `payment_id uuid` FK → payments, `attempt_no smallint`, `state text`, `created_at timestamptz`, `dispatch_started_at timestamptz` nullable, `resolved_at timestamptz` nullable, `provider_reference text` nullable | Original or additional charge and stable operation identity. FR-30, FR-37–39, FR-45, NFR-07, NFR-13, UC-01 |
 | `payment_adjustments` | `charge_attempt_id uuid` unique FK → payment_attempts, `kind text` (refund, reversal), `state text`, `requested_at timestamptz`, `completed_at timestamptz` nullable, `provider_reference text` nullable, `last_error_code text` nullable | Full compensation of the exact charge. Derive the amount from its Payment. FR-30, FR-40, FR-45, NFR-07, NFR-13, UC-01, UC-06–07 |
 
-Seeded venue and court attributes preserve the descriptive information from FR-05–08. Facility administration remains outside the prototype. Persistence for notifications and failed-login tracking is deferred until the corresponding Should-have features are implemented (FR-33–35, FR-43, NFR-01, UC-03, UC-08).
+Seeded venue and court attributes preserve the descriptive information from FR-05–08. Facility administration remains outside the prototype. Failed-login tracking is deferred to its Should-have task (NFR-01, UC-03).
+
+P9.03 adds `notifications` with `id uuid`, `enrollment_id uuid` referencing the durable enrollment, `type text` constrained to the three approved events, and `created_at timestamptz`. The enrollment supplies the recipient and activity identity. A unique constraint on `(enrollment_id, type)` deduplicates replay without collapsing separate enrollments or event types. FR-33–35, FR-43, UC-08, ADR-002.
 
 ```mermaid
 erDiagram

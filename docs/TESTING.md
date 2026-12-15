@@ -265,3 +265,17 @@ The locked mobile install passed with Node 22.23.5 and npm 11.17.0. TypeScript a
 The final review aligned mobile location validation with the API's whitespace handling and added PostgreSQL coverage for Unicode whitespace, an accented location, literal wildcard characters, and significant spaces. The pinned Compose run passed all **51 focused backend tests**, including **49 PostgreSQL cases**, with warnings treated as errors. The final backend inventory is **863 tests**, including **611 PostgreSQL cases**. The final mobile inventory is **114 tests**. All **44 focused mobile tests**, TypeScript and both Hermes exports passed after the review change. These focused results supplement the original runs above.
 
 Fresh hosted backend and mobile CI are required before merge. Physical verification remains outstanding on iOS and Android. The device walkthrough should use trusted HTTPS to apply and clear combined filters, refresh them after foregrounding, and check account isolation. Use an activity that starts near Copenhagen midnight to verify the selected date and displayed time. Fill a previously listed activity and check Full in its details and in My Games, confirm the separate confirmation and payment labels, and verify that Available discovery excludes it.
+
+### P9.03 in-app notifications
+
+| Trace | Evidence |
+|---|---|
+| FR-33–35, ADR-001–002 | Confirmation tests check the full cohort and withhold notifications before confirmation. Payment tests check the retry window, terminal failure, rollback and replay. Expiry tests check cancellation of held enrollments through the recovery worker. |
+| FR-43, UC-08, ADR-002 | PostgreSQL tests cover owner-only reads, current-role authorization, response fields, restart persistence, timestamp and UUID ordering, rollback and concurrent duplicate insertion. The migration suite checks the new head, schema metadata and downgrade and re-upgrade. |
+| NFR-10, UC-08 | Mobile tests cover the English event messages, Copenhagen timestamps, request validation, refresh cancellation and account isolation. |
+
+The pinned disposable backend gate passed **865 tests**, including **613 PostgreSQL cases**, with warnings treated as errors and zero skips. The full run used the same production backend code. The explicit fresh-application lifespan assertion added afterward passed in a focused pinned PostgreSQL run. The mobile gate passed **117 tests** with zero skips, TypeScript, online Expo compatibility and both iOS and Android Hermes exports.
+
+Final review passed **9 focused PostgreSQL cases** and **21 focused mobile cases**. The regressions cover unknown late-join outcomes, terminal failure after rollback and recovery, a second terminal failure after deliberate re-enrollment, confirmation after a failed cohort, player-initiated cancellation, migration downgrade and re-upgrade with an existing enrollment, and navigation to a cancelled activity from Notifications. Production code did not change during the review. Final inventory is **866 backend tests**, including **614 PostgreSQL cases**, and **118 mobile tests**. Fresh hosted backend and mobile CI are mandatory before merge.
+
+Physical iOS and Android verification is outstanding for the consolidated Phase 9 walkthrough. From a Player account, open Notifications, refresh after each approved event, verify that activity details open, and check that switching accounts replaces the list. Verify that a Venue Manager has no Notifications entry.

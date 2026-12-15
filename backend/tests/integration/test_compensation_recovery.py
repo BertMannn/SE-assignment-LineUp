@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app import main
 from app.data_access.models import Activity, ConfirmationRun, Enrollment, Payment, PaymentAdjustment, PaymentAttempt
+from app.data_access.notifications import read_notifications
 from app.enrollment import compensation
 from app.enrollment.charge_dispatch import EnrollmentChargeDispatch
 from app.enrollment.compensation import EnrollmentCompensation
@@ -86,6 +87,7 @@ def test_full_reversal_reopens_only_after_every_adjustment_and_survivors_join_a_
             assert session.get_one(Enrollment, member.join.identity).participation_state == "holding_place"
             assert session.get_one(Payment, member.payment_id).state == "succeeded"
             assert session.get_one(PaymentAttempt, member.attempt_id).provider_reference == f"charge:{member.attempt_id}"
+            assert read_notifications(session, member.join.player) == []
         assert session.get_one(Enrollment, members[-1].join.identity).participation_state == "removed_for_payment_failure"
     reversals = [row for row in ledger_rows(migrated_database) if row.kind == "reversal"]
     assert {row.target_charge_key for row in reversals} == {f"charge:{member.attempt_id}" for member in members[:-1]}
@@ -103,6 +105,14 @@ def test_full_reversal_reopens_only_after_every_adjustment_and_survivors_join_a_
         assert {payment.enrollment_id: payment.sequence_no for payment in payments} == {
             members[0].join.identity: 2, members[1].join.identity: 2, fresh_join.identity: 1,
         }
+    recovery_service(postgres_sessions).run_pass()
+    with postgres_sessions() as session:
+        assert session.get_one(Activity, activity).confirmation_state == "confirmed"
+        for member in members:
+            notices = read_notifications(session, member.join.player)
+            assert [row.type for row in notices] == (
+                ["activity_confirmed", "payment_failed"] if member == members[-1] else ["activity_confirmed"]
+            )
 
 
 @pytest.mark.parametrize("cutoff", ["equal", "past"])
