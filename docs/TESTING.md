@@ -293,3 +293,7 @@ The final review passed **5 focused PostgreSQL cases** and **27 focused mobile c
 Physical iOS and Android verification remains outstanding for the consolidated Phase 9 walkthrough. Verify monitoring from Venue over trusted HTTPS using different Manager assignments and a Player account. Check refresh after an enrollment changes, foreground revalidation and the existing publication flow. Fresh hosted backend and mobile CI are required before merge.
 
 Physical iOS and Android verification is outstanding for the consolidated Phase 9 walkthrough. From a Player account, open Notifications, refresh after each approved event, verify that activity details open, and check that switching accounts replaces the list. Verify that a Venue Manager has no Notifications entry.
+
+### P9.06 Should-have fit criteria
+
+The local NFR-02 workload passed with 100 of 100 successful authenticated HTTP discovery requests within two seconds. The NFR-12 PostgreSQL test passed with an independent test provider supplied through the existing Payment constructor. NFR-03 remains Not verified pending five independent first-time participants. NFR-09 remains Partial pending the paired Android and iOS runtime walkthrough. The [verification record](P906_SHOULD_VERIFICATION.md) links the raw timings and test and contains the manual protocols and setup.

@@ -1,0 +1,858 @@
+{
+  "run_utc": "2026-12-15T05:56:08.187028+00:00",
+  "environment": {
+    "os": "Linux-5.15.167.4-microsoft-standard-WSL2-x86_64-with-glibc2.41",
+    "python": "3.12.16",
+    "cpu": "13th Gen Intel(R) Core(TM) i7-1355U",
+    "logical_cpus": 12,
+    "memory": "7976112 kB",
+    "postgresql": "18.7 (Debian 18.7-1.pgdg13+5)",
+    "fastapi": "0.165.1",
+    "uvicorn": "0.55.0",
+    "httpx": "0.29.0",
+    "transport": "HTTP loopback"
+  },
+  "dataset": {
+    "activities": 100,
+    "available_pending": 80,
+    "closed_confirmed": 10,
+    "cancelled": 10,
+    "held_places": 20,
+    "venues": 5,
+    "courts": 10,
+    "first_copenhagen_date": "2026-12-17"
+  },
+  "filters": [
+    {},
+    {
+      "sport": "badminton"
+    },
+    {
+      "location": "odense"
+    },
+    {
+      "date": "2026-12-17"
+    },
+    {
+      "sport": "badminton",
+      "location": "odense",
+      "date": "2026-12-17"
+    }
+  ],
+  "summary": {
+    "requests": 100,
+    "users": 10,
+    "successful": 100,
+    "unsuccessful": 0,
+    "min_ms": 38.960747,
+    "median_ms": 81.0329705,
+    "p95_nearest_rank_ms": 96.668411,
+    "max_ms": 104.429575,
+    "responses_within_2s": 100,
+    "successful_within_2s": 100,
+    "percentage": 100.0,
+    "criterion": "Pass"
+  },
+  "samples": [
+    {
+      "user": 1,
+      "round": 1,
+      "variant": 0,
+      "ms": 88.461467,
+      "status": 200,
+      "error": null
+    },
+    {
+      "user": 1,
+      "round": 2,
+      "variant": 1,
+      "ms": 79.224735,
+      "status": 200,
+      "error": null
+    },
+    {
+      "user": 1,
+      "round": 3,
+      "variant": 2,
+      "ms": 75.249128,
+      "status": 200,
+      "error": null
+    },
+    {
+      "user": 1,
+      "round": 4,
+      "variant": 3,
+      "ms": 76.031467,
+      "status": 200,
+      "error": null
+    },
+    {
+      "user": 1,
+      "round": 5,
+      "variant": 4,
+      "ms": 72.116349,
+      "status": 200,
+      "error": null
+    },
+    {
+      "user": 1,
+      "round": 6,
+      "variant": 0,
+      "ms": 75.638722,
+      "status": 200,
+      "error": null
+    },
+    {
+      "user": 1,
+      "round": 7,
+      "variant": 1,
+      "ms": 92.424068,
+      "status": 200,
+      "error": null
+    },
+    {
+      "user": 1,
+      "round": 8,
+      "variant": 2,
+      "ms": 63.931614,
+      "status": 200,
+      "error": null
+    },
+    {
+      "user": 1,
+      "round": 9,
+      "variant": 3,
+      "ms": 82.935657,
+      "status": 200,
+      "error": null
+    },
+    {
+      "user": 1,
+      "round": 10,
+      "variant": 4,
+      "ms": 87.132082,
+      "status": 200,
+      "error": null
+    },
+    {
+      "user": 2,
+      "round": 1,
+      "variant": 1,
+      "ms": 87.706011,
+      "status": 200,
+      "error": null
+    },
+    {
+      "user": 2,
+      "round": 2,
+      "variant": 2,
+      "ms": 85.688379,
+      "status": 200,
+      "error": null
+    },
+    {
+      "user": 2,
+      "round": 3,
+      "variant": 3,
+      "ms": 86.549673,
+      "status": 200,
+      "error": null
+    },
+    {
+      "user": 2,
+      "round": 4,
+      "variant": 4,
+      "ms": 84.162908,
+      "status": 200,
+      "error": null
+    },
+    {
+      "user": 2,
+      "round": 5,
+      "variant": 0,
+      "ms": 93.085905,
+      "status": 200,
+      "error": null
+    },
+    {
+      "user": 2,
+      "round": 6,
+      "variant": 1,
+      "ms": 93.030067,
+      "status": 200,
+      "error": null
+    },
+    {
+      "user": 2,
+      "round": 7,
+      "variant": 2,
+      "ms": 70.557013,
+      "status": 200,
+      "error": null
+    },
+    {
+      "user": 2,
+      "round": 8,
+      "variant": 3,
+      "ms": 68.854674,
+      "status": 200,
+      "error": null
+    },
+    {
+      "user": 2,
+      "round": 9,
+      "variant": 4,
+      "ms": 71.623388,
+      "status": 200,
+      "error": null
+    },
+    {
+      "user": 2,
+      "round": 10,
+      "variant": 0,
+      "ms": 96.668411,
+      "status": 200,
+      "error": null
+    },
+    {
+      "user": 3,
+      "round": 1,
+      "variant": 2,
+      "ms": 87.868249,
+      "status": 200,
+      "error": null
+    },
+    {
+      "user": 3,
+      "round": 2,
+      "variant": 3,
+      "ms": 83.843919,
+      "status": 200,
+      "error": null
+    },
+    {
+      "user": 3,
+      "round": 3,
+      "variant": 4,
+      "ms": 72.585533,
+      "status": 200,
+      "error": null
+    },
+    {
+      "user": 3,
+      "round": 4,
+      "variant": 0,
+      "ms": 79.014262,
+      "status": 200,
+      "error": null
+    },
+    {
+      "user": 3,
+      "round": 5,
+      "variant": 1,
+      "ms": 67.47541,
+      "status": 200,
+      "error": null
+    },
+    {
+      "user": 3,
+      "round": 6,
+      "variant": 2,
+      "ms": 75.112336,
+      "status": 200,
+      "error": null
+    },
+    {
+      "user": 3,
+      "round": 7,
+      "variant": 3,
+      "ms": 79.593082,
+      "status": 200,
+      "error": null
+    },
+    {
+      "user": 3,
+      "round": 8,
+      "variant": 4,
+      "ms": 87.94946,
+      "status": 200,
+      "error": null
+    },
+    {
+      "user": 3,
+      "round": 9,
+      "variant": 0,
+      "ms": 81.02145,
+      "status": 200,
+      "error": null
+    },
+    {
+      "user": 3,
+      "round": 10,
+      "variant": 1,
+      "ms": 103.656071,
+      "status": 200,
+      "error": null
+    },
+    {
+      "user": 4,
+      "round": 1,
+      "variant": 3,
+      "ms": 84.335981,
+      "status": 200,
+      "error": null
+    },
+    {
+      "user": 4,
+      "round": 2,
+      "variant": 4,
+      "ms": 79.440737,
+      "status": 200,
+      "error": null
+    },
+    {
+      "user": 4,
+      "round": 3,
+      "variant": 0,
+      "ms": 77.442979,
+      "status": 200,
+      "error": null
+    },
+    {
+      "user": 4,
+      "round": 4,
+      "variant": 1,
+      "ms": 81.02652,
+      "status": 200,
+      "error": null
+    },
+    {
+      "user": 4,
+      "round": 5,
+      "variant": 2,
+      "ms": 94.959644,
+      "status": 200,
+      "error": null
+    },
+    {
+      "user": 4,
+      "round": 6,
+      "variant": 3,
+      "ms": 79.359545,
+      "status": 200,
+      "error": null
+    },
+    {
+      "user": 4,
+      "round": 7,
+      "variant": 4,
+      "ms": 104.429575,
+      "status": 200,
+      "error": null
+    },
+    {
+      "user": 4,
+      "round": 8,
+      "variant": 0,
+      "ms": 73.659906,
+      "status": 200,
+      "error": null
+    },
+    {
+      "user": 4,
+      "round": 9,
+      "variant": 1,
+      "ms": 80.52918,
+      "status": 200,
+      "error": null
+    },
+    {
+      "user": 4,
+      "round": 10,
+      "variant": 2,
+      "ms": 84.93189,
+      "status": 200,
+      "error": null
+    },
+    {
+      "user": 5,
+      "round": 1,
+      "variant": 4,
+      "ms": 87.434496,
+      "status": 200,
+      "error": null
+    },
+    {
+      "user": 5,
+      "round": 2,
+      "variant": 0,
+      "ms": 75.505197,
+      "status": 200,
+      "error": null
+    },
+    {
+      "user": 5,
+      "round": 3,
+      "variant": 1,
+      "ms": 84.179894,
+      "status": 200,
+      "error": null
+    },
+    {
+      "user": 5,
+      "round": 4,
+      "variant": 2,
+      "ms": 81.039421,
+      "status": 200,
+      "error": null
+    },
+    {
+      "user": 5,
+      "round": 5,
+      "variant": 3,
+      "ms": 92.474871,
+      "status": 200,
+      "error": null
+    },
+    {
+      "user": 5,
+      "round": 6,
+      "variant": 4,
+      "ms": 94.393801,
+      "status": 200,
+      "error": null
+    },
+    {
+      "user": 5,
+      "round": 7,
+      "variant": 0,
+      "ms": 73.821265,
+      "status": 200,
+      "error": null
+    },
+    {
+      "user": 5,
+      "round": 8,
+      "variant": 1,
+      "ms": 89.995069,
+      "status": 200,
+      "error": null
+    },
+    {
+      "user": 5,
+      "round": 9,
+      "variant": 2,
+      "ms": 67.429859,
+      "status": 200,
+      "error": null
+    },
+    {
+      "user": 5,
+      "round": 10,
+      "variant": 3,
+      "ms": 81.943993,
+      "status": 200,
+      "error": null
+    },
+    {
+      "user": 6,
+      "round": 1,
+      "variant": 0,
+      "ms": 59.200815,
+      "status": 200,
+      "error": null
+    },
+    {
+      "user": 6,
+      "round": 2,
+      "variant": 1,
+      "ms": 69.837271,
+      "status": 200,
+      "error": null
+    },
+    {
+      "user": 6,
+      "round": 3,
+      "variant": 2,
+      "ms": 52.399464,
+      "status": 200,
+      "error": null
+    },
+    {
+      "user": 6,
+      "round": 4,
+      "variant": 3,
+      "ms": 82.459817,
+      "status": 200,
+      "error": null
+    },
+    {
+      "user": 6,
+      "round": 5,
+      "variant": 4,
+      "ms": 75.194122,
+      "status": 200,
+      "error": null
+    },
+    {
+      "user": 6,
+      "round": 6,
+      "variant": 0,
+      "ms": 53.907171,
+      "status": 200,
+      "error": null
+    },
+    {
+      "user": 6,
+      "round": 7,
+      "variant": 1,
+      "ms": 96.261294,
+      "status": 200,
+      "error": null
+    },
+    {
+      "user": 6,
+      "round": 8,
+      "variant": 2,
+      "ms": 90.999356,
+      "status": 200,
+      "error": null
+    },
+    {
+      "user": 6,
+      "round": 9,
+      "variant": 3,
+      "ms": 47.957785,
+      "status": 200,
+      "error": null
+    },
+    {
+      "user": 6,
+      "round": 10,
+      "variant": 4,
+      "ms": 101.504773,
+      "status": 200,
+      "error": null
+    },
+    {
+      "user": 7,
+      "round": 1,
+      "variant": 1,
+      "ms": 72.447708,
+      "status": 200,
+      "error": null
+    },
+    {
+      "user": 7,
+      "round": 2,
+      "variant": 2,
+      "ms": 76.299851,
+      "status": 200,
+      "error": null
+    },
+    {
+      "user": 7,
+      "round": 3,
+      "variant": 3,
+      "ms": 61.012482,
+      "status": 200,
+      "error": null
+    },
+    {
+      "user": 7,
+      "round": 4,
+      "variant": 4,
+      "ms": 71.609102,
+      "status": 200,
+      "error": null
+    },
+    {
+      "user": 7,
+      "round": 5,
+      "variant": 0,
+      "ms": 90.883672,
+      "status": 200,
+      "error": null
+    },
+    {
+      "user": 7,
+      "round": 6,
+      "variant": 1,
+      "ms": 70.9279,
+      "status": 200,
+      "error": null
+    },
+    {
+      "user": 7,
+      "round": 7,
+      "variant": 2,
+      "ms": 89.877724,
+      "status": 200,
+      "error": null
+    },
+    {
+      "user": 7,
+      "round": 8,
+      "variant": 3,
+      "ms": 57.552452,
+      "status": 200,
+      "error": null
+    },
+    {
+      "user": 7,
+      "round": 9,
+      "variant": 4,
+      "ms": 81.626733,
+      "status": 200,
+      "error": null
+    },
+    {
+      "user": 7,
+      "round": 10,
+      "variant": 0,
+      "ms": 84.428952,
+      "status": 200,
+      "error": null
+    },
+    {
+      "user": 8,
+      "round": 1,
+      "variant": 2,
+      "ms": 87.631053,
+      "status": 200,
+      "error": null
+    },
+    {
+      "user": 8,
+      "round": 2,
+      "variant": 3,
+      "ms": 65.975882,
+      "status": 200,
+      "error": null
+    },
+    {
+      "user": 8,
+      "round": 3,
+      "variant": 4,
+      "ms": 58.479744,
+      "status": 200,
+      "error": null
+    },
+    {
+      "user": 8,
+      "round": 4,
+      "variant": 0,
+      "ms": 81.051201,
+      "status": 200,
+      "error": null
+    },
+    {
+      "user": 8,
+      "round": 5,
+      "variant": 1,
+      "ms": 67.66061,
+      "status": 200,
+      "error": null
+    },
+    {
+      "user": 8,
+      "round": 6,
+      "variant": 2,
+      "ms": 92.877947,
+      "status": 200,
+      "error": null
+    },
+    {
+      "user": 8,
+      "round": 7,
+      "variant": 3,
+      "ms": 98.741861,
+      "status": 200,
+      "error": null
+    },
+    {
+      "user": 8,
+      "round": 8,
+      "variant": 4,
+      "ms": 91.072919,
+      "status": 200,
+      "error": null
+    },
+    {
+      "user": 8,
+      "round": 9,
+      "variant": 0,
+      "ms": 62.596171,
+      "status": 200,
+      "error": null
+    },
+    {
+      "user": 8,
+      "round": 10,
+      "variant": 1,
+      "ms": 86.161966,
+      "status": 200,
+      "error": null
+    },
+    {
+      "user": 9,
+      "round": 1,
+      "variant": 3,
+      "ms": 85.123591,
+      "status": 200,
+      "error": null
+    },
+    {
+      "user": 9,
+      "round": 2,
+      "variant": 4,
+      "ms": 82.542134,
+      "status": 200,
+      "error": null
+    },
+    {
+      "user": 9,
+      "round": 3,
+      "variant": 0,
+      "ms": 87.932678,
+      "status": 200,
+      "error": null
+    },
+    {
+      "user": 9,
+      "round": 4,
+      "variant": 1,
+      "ms": 61.261258,
+      "status": 200,
+      "error": null
+    },
+    {
+      "user": 9,
+      "round": 5,
+      "variant": 2,
+      "ms": 64.541405,
+      "status": 200,
+      "error": null
+    },
+    {
+      "user": 9,
+      "round": 6,
+      "variant": 3,
+      "ms": 83.879904,
+      "status": 200,
+      "error": null
+    },
+    {
+      "user": 9,
+      "round": 7,
+      "variant": 4,
+      "ms": 93.075879,
+      "status": 200,
+      "error": null
+    },
+    {
+      "user": 9,
+      "round": 8,
+      "variant": 0,
+      "ms": 71.838988,
+      "status": 200,
+      "error": null
+    },
+    {
+      "user": 9,
+      "round": 9,
+      "variant": 1,
+      "ms": 63.1653,
+      "status": 200,
+      "error": null
+    },
+    {
+      "user": 9,
+      "round": 10,
+      "variant": 2,
+      "ms": 98.125498,
+      "status": 200,
+      "error": null
+    },
+    {
+      "user": 10,
+      "round": 1,
+      "variant": 4,
+      "ms": 66.015516,
+      "status": 200,
+      "error": null
+    },
+    {
+      "user": 10,
+      "round": 2,
+      "variant": 0,
+      "ms": 74.032963,
+      "status": 200,
+      "error": null
+    },
+    {
+      "user": 10,
+      "round": 3,
+      "variant": 1,
+      "ms": 60.551871,
+      "status": 200,
+      "error": null
+    },
+    {
+      "user": 10,
+      "round": 4,
+      "variant": 2,
+      "ms": 80.738775,
+      "status": 200,
+      "error": null
+    },
+    {
+      "user": 10,
+      "round": 5,
+      "variant": 3,
+      "ms": 91.044067,
+      "status": 200,
+      "error": null
+    },
+    {
+      "user": 10,
+      "round": 6,
+      "variant": 4,
+      "ms": 86.0624,
+      "status": 200,
+      "error": null
+    },
+    {
+      "user": 10,
+      "round": 7,
+      "variant": 0,
+      "ms": 82.113031,
+      "status": 200,
+      "error": null
+    },
+    {
+      "user": 10,
+      "round": 8,
+      "variant": 1,
+      "ms": 83.046364,
+      "status": 200,
+      "error": null
+    },
+    {
+      "user": 10,
+      "round": 9,
+      "variant": 2,
+      "ms": 65.021348,
+      "status": 200,
+      "error": null
+    },
+    {
+      "user": 10,
+      "round": 10,
+      "variant": 3,
+      "ms": 38.960747,
+      "status": 200,
+      "error": null
+    }
+  ]
+}
