@@ -97,6 +97,9 @@ def seed_activity(
 
 
 async def test_publication_response_and_committed_activity(client, facilities, migrated_database) -> None:
+    headers = bearer(facilities.manager)
+    monitoring = "/api/v1/me/venue/activities"
+    assert (await client.get(monitoring, headers=headers)).json() == {"data": []}
     response = await publish(client, facilities)
     assert response.status_code == 201
     activity_id = UUID(response.json()["data"]["id"])
@@ -111,6 +114,7 @@ async def test_publication_response_and_committed_activity(client, facilities, m
         "participant_count": 0, "remaining_capacity": 8, "price_minor": 5000,
         "currency": "DKK", "confirmation_status": "pending", "enrollment_availability": "available",
     }}
+    assert (await client.get(monitoring, headers=headers)).json() == {"data": [response.json()["data"]]}
     with Session(migrated_database) as session:
         activity = session.get_one(Activity, activity_id)
         assert activity.court_id == facilities.court

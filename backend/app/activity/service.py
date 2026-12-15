@@ -8,12 +8,13 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.data_access.activities import (
     DiscoveryFacts, add_activity, lock_activities, overlap_candidates, read_availability_facts,
-    read_discovery_facts, read_locked_activity,
+    read_discovery_facts, read_locked_activity, read_manager_activity_facts,
 )
 from app.data_access.models import Activity
 from app.data_access.venues import lock_court_for_publication
 from app.venue.service import (
-    CourtNotFound, CourtSummary, VenueSummary, authorize_publication, resolve_authorized_court,
+    CourtNotFound, CourtSummary, VenueAccessDenied, VenueAccountNotFound, VenueRoleForbidden, VenueSummary,
+    authorize_publication, resolve_authorized_court,
 )
 
 from .schedule import validate_activity_schedule
@@ -81,6 +82,23 @@ class ActivityDiscovery:
                 raise ActivityNotFound
             row, = facts
             return project_activity(row)
+
+
+class ActivityMonitoring:
+    def __init__(self, sessions: sessionmaker[Session]) -> None:
+        self._sessions = sessions
+
+    def list(self, account_id: UUID) -> list[ActivityDetails]:
+        with self._sessions() as session:
+            scope = read_manager_activity_facts(session, account_id)
+            if scope is None:
+                raise VenueAccountNotFound
+            role, venue_id, activities = scope
+            if role != "venue_manager":
+                raise VenueRoleForbidden
+            if venue_id is None:
+                raise VenueAccessDenied
+            return [project_activity(facts) for facts in activities]
 
 
 def project_activity(facts: DiscoveryFacts) -> ActivityDetails:

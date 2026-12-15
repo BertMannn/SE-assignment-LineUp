@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { ActivityIndicator, Keyboard, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
-import { sportSlug, timestampFields, type Court, type PublicationInput } from './publicationApi';
+import { sportSlug, timestampFields, type Court, type PublicationInput, type PublicationResult } from './publicationApi';
+import type { Activity } from './activityApi';
+import { venueActivityCard, venueMonitoringMessage } from './venueMonitoring';
 import {
   copenhagenOptions, formatCopenhagenTimestamp, formatPrice, publicationLabels as labels,
   publicationMessages as messages, validateDraft,
@@ -8,7 +10,9 @@ import {
 } from './publicationForm';
 import type { SessionController, SessionState } from './session';
 
-export function ManagerVenue({ controller, session }: { controller: SessionController; session: SessionState }) {
+export function ManagerVenue({ controller, session, monitor }: {
+  controller: SessionController; session: SessionState; monitor(): void;
+}) {
   const facilities = useSyncExternalStore(controller.subscribe, controller.getPublicationFacilities);
   const editor = useSyncExternalStore(controller.subscribe, controller.getPublicationEditor);
   const published = useSyncExternalStore(controller.subscribe, controller.publicationReceipt);
@@ -122,6 +126,7 @@ export function ManagerVenue({ controller, session }: { controller: SessionContr
           : <Action title="Publish activity" disabled={uncertain}
             onPress={() => changeEditor(previous => ({ ...previous, phase: 'form' }))} />}
         <Action secondary title="Refresh venue" onPress={() => void refresh()} />
+        <Action secondary title="Monitor venue activities" onPress={monitor} />
       </View>}
       {feedback && !uncertain && phase !== 'form' && <Alert>{feedback}</Alert>}
       {phase === 'form' && <View style={styles.card}>
@@ -164,6 +169,53 @@ export function ManagerVenue({ controller, session }: { controller: SessionContr
       </View>}
     </View>
   );
+}
+
+export function VenueActivities({ controller, session, back }: {
+  controller: SessionController; session: SessionState; back(): void;
+}) {
+  const [result, setResult] = useState<PublicationResult<Activity[]>>();
+  const request = useRef<AbortController | null>(null);
+  const refresh = useCallback(async () => {
+    if (controller.getSnapshot() !== session) return;
+    request.current?.abort();
+    const active = new AbortController();
+    request.current = active;
+    setResult(undefined);
+    const next = await controller.loadVenueActivities(active.signal);
+    if (!active.signal.aborted && controller.getSnapshot() === session) setResult(next);
+  }, [controller, session]);
+
+  useEffect(() => {
+    void refresh();
+    return () => request.current?.abort();
+  }, [refresh]);
+
+  const message = venueMonitoringMessage(result);
+  return <View style={styles.stack}>
+    <Heading>Venue activities</Heading>
+    <Action secondary title="Back to Venue" onPress={back} />
+    <Action secondary title="Refresh activities" onPress={() => void refresh()} />
+    {message && <View style={styles.card}>
+      {!result && <ActivityIndicator color="#205647" />}
+      {result && !result.ok ? <Alert>{message}</Alert>
+        : <Text accessibilityLiveRegion="polite" style={styles.body}>{message}</Text>}
+    </View>}
+    {result?.ok && result.data.map(activity => {
+        const card = venueActivityCard(activity);
+        return <View style={styles.card} key={activity.id}>
+          <Text style={styles.venue}>{card.sport}</Text>
+          <Text style={styles.body}>{card.court}</Text>
+          <Text style={styles.body}>Start: {card.start}</Text>
+          <Text style={styles.body}>End: {card.end}</Text>
+          <Text style={styles.body}>Price per player: {card.price}</Text>
+          <Text style={styles.body}>Enrolled / capacity: {card.participants}</Text>
+          <Text style={styles.body}>Minimum required: {card.minimum}</Text>
+          <Text style={styles.body}>Confirmation: {card.confirmation}</Text>
+          <Text style={styles.body}>Enrollment availability: {card.availability}</Text>
+        </View>;
+      })}
+  </View>;
 }
 
 function Summary({ activity, venue, court }: {

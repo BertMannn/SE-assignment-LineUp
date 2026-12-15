@@ -62,7 +62,7 @@ Related: UC-06, UC-07, UC-08 (optional).
 Purpose: support Henrik's publication workflow and, where implemented, monitoring of venue activities.
 
 - Venue identity and mobile navigation; publish new activity action (Must).
-- Summary cards and upcoming activity cards with court, date/time, participant count, price and confirmation status (manager monitoring is Should, FR-36).
+- The Venue screen opens venue monitoring alongside publication. Activity cards include sport, court, Copenhagen schedule, price, enrollment count, capacity, minimum required enrollment, and separate confirmation and enrollment availability labels. The list includes unavailable and historical activities. FR-36, UC-09.
 - Modify activity action only if FR-12 (Could) is implemented and no players have enrolled.
 - All restricted operations must enforce role and venue authorization on the backend (FR-04, NFR-11).
 

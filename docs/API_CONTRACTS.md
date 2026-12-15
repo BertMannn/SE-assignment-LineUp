@@ -47,6 +47,7 @@ Paths are relative to `/api/v1`. GETs have no body. A dash means no endpoint-spe
 | `GET /activities` | Player. Discover published activities with availability **Available**. Optional `sport`, `location` and `date` query filters combine with AND. Sort by start then UUID. | `200 Activity[]` including an empty list for valid unmatched filters. Malformed, repeated or unknown query parameters return `422 VALIDATION_ERROR`. | FR-13–17, NFR-02, NFR-10, UC-04, ADR-001–002 |
 | `GET /activities/{activity_id}` | Player. View a published activity by UUID even if it is no longer available. | `200 Activity`; `404 ACTIVITY_NOT_FOUND`. | FR-13, FR-17, FR-22, FR-25–26, UC-04 |
 | `GET /me/venue` | Venue Module. Manager only. Resolve the seeded assignment and return its courts, sorted by label then UUID. Input —. | `200 VenueSelection`; `403 VENUE_ACCESS_DENIED` for invalid assignment. | FR-04, FR-09, NFR-11, UC-05 |
+| `GET /me/venue/activities` | Manager only. Resolve the current database assignment and list all activities at that venue, including unavailable and historical activities. No inputs. Sort by start then UUID. | `200 Activity[]` including an empty list for a venue with no activities. Common auth errors and `403 VENUE_ACCESS_DENIED` for invalid assignment. | FR-04, FR-36, NFR-11, UC-09, ADR-001–002 |
 | `POST /activities` | Activity publication through the coordinating use case. Manager only. Body `court_id: UUID`, `sport: string` slug, all four Activity timestamps, `minimum_participants: integer`, `maximum_participants: integer`, `price_minor: integer`. Require authorized court, positive min and max with min ≤ max, end after start, both deadlines at or before start, and valid amount. | `201 Activity` in Pending; `403 VENUE_ACCESS_DENIED` for invalid assignment; `404 COURT_NOT_FOUND` for absent or out-of-venue court; `409 COURT_TIME_CONFLICT`; invalid parameters → `422 VALIDATION_ERROR`. | FR-04, FR-09–11, FR-47–49, NFR-11, UC-05, ADR-002 |
 
 Each filter may appear once. Omit unused filters.
@@ -58,6 +59,8 @@ Each filter may appear once. Omit unused filters.
 | `date` | A valid calendar date in exact `YYYY-MM-DD` format. Match the activity's start from local midnight inclusive to the next local midnight exclusive in Europe/Copenhagen. DST transition days can span 23 or 25 hours. |
 
 Discovery excludes Full, Payment Processing, Closed and Cancelled. Pending and Confirmed can qualify as Available. Activity details and My Games use the existing activity data to display Full at capacity. When a different enrollment state takes precedence, a separate capacity label shows Full. Confirmation, enrollment availability, and payment status keep their existing meanings. A stale listing can still open activity details. The backend checks current eligibility when processing a join.
+
+Venue monitoring uses the same Activity schema and availability rules. The read derives venue scope from the current Manager account and counts only enrollments holding a place. Authorization, activity data and held counts share one PostgreSQL statement snapshot, with availability evaluated at the statement timestamp. A role or assignment change committed after that snapshot applies to the next read. The response contains public facility and activity fields.
 
 ### Payment Module
 
@@ -93,7 +96,6 @@ Confirmation and cancellation notify each enrolled player holding a place at the
 
 | Priority | Feature and contract |
 |---|---|
-| Should | `GET /me/venue/activities`, manager only, no inputs. `200 Activity[]` for the assigned venue, sorted by start and UUID; `403 VENUE_ACCESS_DENIED` for invalid assignment. (FR-04, FR-36, NFR-11, UC-09) |
 | Should | Login can return `429 LOGIN_RATE_LIMITED` with `Retry-After` under the approved account-and-source policy. Tracking persistence is deferred. (NFR-01, UC-03) |
 | Could | `PATCH /activities/{activity_id}`, assigned-venue manager only. Require a nonempty subset of publication fields; validate the merged schedule. `200 Activity`; `404 ACTIVITY_NOT_FOUND` outside scope; `409 ACTIVITY_ALREADY_ENROLLED` if any historical enrollment exists; `409 COURT_TIME_CONFLICT`; `422 VALIDATION_ERROR`. (FR-04, FR-11–12, NFR-11, UC-12) |
 | Could | Manager registration requires a separately approved way to verify and assign venue authority before adding a public route. Seeded managers support the core prototype. (FR-02, FR-04, NFR-11, UC-02) |

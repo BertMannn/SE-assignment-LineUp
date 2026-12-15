@@ -6,7 +6,7 @@ from uuid import UUID
 from sqlalchemy import Date, DateTime, Select, and_, cast, func, literal, literal_column, select
 from sqlalchemy.orm import Session
 
-from .models import Activity, Court, Enrollment, Venue
+from .models import Activity, Court, Enrollment, User, Venue
 
 
 class ActivityAvailabilityFacts(NamedTuple):
@@ -59,14 +59,17 @@ def read_availability_facts(
     return [ActivityAvailabilityFacts(*row) for row in session.execute(statement)]
 
 
-def select_discovery_facts() -> Select:
-    # Join the public facility fields into the same snapshot as the schedule and held count.
-    statement = _with_availability(select(
+def _activity_projection() -> Select:
+    return select(
         Activity, Venue.id.label("venue_id"), Venue.name.label("venue_name"), Venue.location.label("venue_location"),
         Court.id.label("facility_court_id"), Court.label.label("court_label"), Court.kind.label("court_kind"),
-    ))
+    )
+
+
+def select_discovery_facts() -> Select:
+    # Join the public facility fields into the same snapshot as the schedule and held count.
     return (
-        statement.join_from(Activity, Court, Activity.court_id == Court.id)
+        _with_availability(_activity_projection()).join_from(Activity, Court, Activity.court_id == Court.id)
         .join_from(Court, Venue, Court.venue_id == Venue.id)
         .group_by(Court.id, Venue.id)
     )
@@ -90,6 +93,28 @@ def read_discovery_facts(
         end = func.timezone("Europe/Copenhagen", cast(day + 1, DateTime()))
         statement = statement.where(Activity.starts_at >= start, Activity.starts_at < end)
     return [DiscoveryFacts(*row) for row in session.execute(statement)]
+
+
+def read_manager_activity_facts(
+    session: Session, account_id: UUID,
+) -> tuple[str, UUID | None, list[DiscoveryFacts]] | None:
+    # The outer joins preserve the authority row even when there are no activities.
+    statement = (
+        _activity_projection()
+        .select_from(User)
+        .outerjoin(Venue, (Venue.id == User.authorized_venue_id) & (User.role == "venue_manager"))
+        .outerjoin(Court, Court.venue_id == Venue.id)
+        .outerjoin(Activity, Activity.court_id == Court.id)
+        .where(User.id == account_id)
+        .group_by(User.id, Venue.id, Court.id)
+        .order_by(Activity.starts_at, Activity.id)
+    )
+    rows = session.execute(_with_availability(statement).add_columns(User.role)).all()
+    if not rows:
+        return None
+    return rows[0].role, rows[0].venue_id, [
+        DiscoveryFacts(*row[:-1]) for row in rows if row[0] is not None
+    ]
 
 
 def overlap_candidates(

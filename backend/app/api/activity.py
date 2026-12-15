@@ -166,6 +166,15 @@ def activity_details(
     return Success[ActivityResponse](data=activity_response(service.get(activity_id)))
 
 
+def venue_activities(
+    request: Request, account_id: Annotated[UUID, Depends(verified_token_subject)],
+) -> Success[list[ActivityResponse]]:
+    service = request.app.state.activity_monitoring
+    if service is None:
+        raise unavailable()
+    return Success[list[ActivityResponse]](data=[activity_response(row) for row in service.list(account_id)])
+
+
 def publish_activity(
     body: PublicationRequest, request: Request,
     account_id: Annotated[UUID, Depends(verified_token_subject)],

@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends
 
-from .activity import activity_details, discover_activities, publish_activity
+from .activity import activity_details, discover_activities, publish_activity, venue_activities
 from .authentication import Success, login, me, register, require_player
 from .enrollment import EnrollmentResponse, cancel_enrollment, enrollment_detail, enrollment_history, join_activity
 from .errors import ErrorResponse, VersionedRoute
@@ -38,6 +38,7 @@ router.post(
     responses={**protected_errors, 400: {"model": ErrorResponse}, 422: {"model": ErrorResponse}},
 )(register_payment_method)
 discovery_errors = {**protected_errors, 422: {"model": ErrorResponse}}
+router.get("/me/venue/activities", responses=protected_errors)(venue_activities)
 router.get(
     "/activities", dependencies=[Depends(require_player)], responses=discovery_errors,
 )(discover_activities)
