@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore, type ComponentRef } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ComponentRef } from 'react';
 import { fetch } from 'expo/fetch';
 import { randomUUID } from 'expo-crypto';
 import * as SecureStore from 'expo-secure-store';
@@ -18,12 +18,13 @@ import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { AuthForm } from './AuthForm';
 import { createAuthApi } from './authApi';
 import { readApiConfig } from './config';
-import { createDiscoveryApi } from './discoveryApi';
+import { createDiscoveryApi, type DiscoveryResult } from './discoveryApi';
 import { createEnrollmentApi, type JoinIntent } from './enrollmentApi';
 import { EnrollmentController } from './enrollments';
 import { createEnrollmentStorage } from './enrollmentStorage';
 import { probeHealth, type HealthResult } from './health';
 import { ManagerVenue } from './ManagerVenue';
+import { createNotificationsApi, notificationText, type Notification } from './notificationsApi';
 import { PlayerDiscovery } from './PlayerDiscovery';
 import { JoinActivity, MyGames } from './PlayerEnrollments';
 import type { MethodsView } from './paymentMethods';
@@ -46,8 +47,9 @@ const enrollments = new EnrollmentController(createEnrollmentStorage(origin, sec
 const controller = new SessionController(
   createAuthApi(origin, fetch), storage, undefined, createPublicationApi(origin, fetch), createDiscoveryApi(origin, fetch),
   createPaymentMethodsApi(origin, fetch), { controller: enrollments, api: createEnrollmentApi(origin, fetch) },
+  createNotificationsApi(origin, fetch),
 );
-type Tab = 'home' | 'account' | 'health' | 'methods' | 'games';
+type Tab = 'home' | 'account' | 'health' | 'methods' | 'games' | 'notifications';
 
 function healthMessage(result: HealthResult): string {
   switch (result.kind) {
@@ -82,10 +84,11 @@ export default function App() {
   if (role === 'player') tabs.push({ id: 'games', label: 'My Games' });
   if (role) tabs.push({ id: 'account', label: 'Account' });
   tabs.push({ id: 'health', label: 'Backend health' });
-  const selectedTab = (tab === 'account' && !role) || ((tab === 'methods' || tab === 'games') && role !== 'player') ? 'home' : tab;
+  const playerTab = tab === 'methods' || tab === 'games' || tab === 'notifications';
+  const selectedTab = (tab === 'account' && !role) || (playerTab && role !== 'player') ? 'home' : tab;
   const selectedTabRef = useRef(selectedTab);
   selectedTabRef.current = selectedTab;
-  const navigationTab = selectedTab === 'methods' ? 'account' : selectedTab;
+  const navigationTab = selectedTab === 'methods' || selectedTab === 'notifications' ? 'account' : selectedTab;
   const submitting = state.kind === 'authenticating';
   const discoveryPage = discovery?.page.kind === 'detail' ? discovery.page.id : discovery?.page.kind;
 
@@ -128,8 +131,12 @@ export default function App() {
   }, [selectedTab, enrollment.detailId]);
 
   useEffect(() => {
-    if ((tab === 'methods' || tab === 'games') && (state.kind === 'unauthenticated' || role === 'venue_manager')) setTab('home');
-  }, [tab, role, state.kind]);
+    if (playerTab && (state.kind === 'unauthenticated' || role === 'venue_manager')) setTab('home');
+  }, [playerTab, role, state.kind]);
+
+  useEffect(() => {
+    if (selectedTab === 'notifications') scroll.current?.scrollTo({ y: 0, animated: false });
+  }, [selectedTab]);
 
   useEffect(() => {
     if (role === 'player' && selectedTab === 'home' && discoveryPage) scroll.current?.scrollTo({ y: 0, animated: false });
@@ -191,6 +198,12 @@ export default function App() {
           </View>
         );
       case 'authenticated':
+        if (selectedTab === 'notifications') return foreground && <PlayerNotifications key={state.account.id}
+          back={() => setTab('account')}
+          open={id => {
+            controller.discovery.openPublished(id);
+            setTab('home');
+          }} />;
         if (selectedTab === 'games') return <MyGames view={enrollment} controller={enrollments} recover={recover}
           refreshDiscovery={() => void controller.discovery.refresh()} />;
         if (selectedTab === 'methods') return <PaymentMethods view={methods} back={() => setTab(methodsBack)} />;
@@ -200,6 +213,7 @@ export default function App() {
             <Text style={styles.body}>{state.account.email}</Text>
             <Text style={styles.body}>{role === 'player' ? 'Player' : 'Venue manager'}</Text>
             {role === 'player' && <Button title="Payment methods" onPress={() => openMethods('account')} />}
+            {role === 'player' && <Button title="Notifications" onPress={() => setTab('notifications')} />}
             <Button title="Sign out" onPress={signOut} />
           </View>
         );
@@ -255,6 +269,45 @@ export default function App() {
       </SafeAreaView>
     </SafeAreaProvider>
   );
+}
+
+function PlayerNotifications({ open, back }: { open(id: string): void; back(): void }) {
+  const [result, setResult] = useState<DiscoveryResult<Notification[]>>();
+  const request = useRef<AbortController | null>(null);
+  const refresh = useCallback(() => {
+    request.current?.abort();
+    const active = new AbortController();
+    request.current = active;
+    setResult(undefined);
+    void controller.loadNotifications(active.signal).then(next => {
+      if (!active.signal.aborted) setResult(next);
+    });
+  }, []);
+
+  useEffect(() => {
+    refresh();
+    return () => request.current?.abort();
+  }, [refresh]);
+
+  return <>
+    <Text accessibilityRole="header" style={styles.title}>Notifications</Text>
+    <Button title="Back to Account" onPress={back} />
+    <Button title="Refresh notifications" onPress={refresh} />
+    {!result && <Text accessibilityLiveRegion="polite" style={styles.body}>Loading notifications…</Text>}
+    {result && !result.ok && <Text accessibilityRole="alert" style={styles.body}>
+      Unable to load notifications. Try refreshing.
+    </Text>}
+    {result?.ok && (result.data.length === 0
+      ? <Text style={styles.body}>You have no notifications yet.</Text>
+      : result.data.map(row => {
+        const { message, timestamp } = notificationText(row);
+        return <View key={row.id} style={styles.card}>
+          <Text style={styles.body}>{message}</Text>
+          <Text style={styles.body}>{timestamp}</Text>
+          <Button title="View activity details" onPress={() => open(row.activity_id)} />
+        </View>;
+      }))}
+  </>;
 }
 
 function PaymentMethods({ view, back }: { view: MethodsView | null; back(): void }) {

@@ -81,11 +81,18 @@ Generate one enrollment UUID per deliberate join and reuse it across network ret
 
 A `201` means the enrollment committed. Collection and activity confirmation can still be in progress. Refresh the owned enrollment after acceptance and on screen focus, and every few seconds while active payment or compensation is processing on a visible screen. Back off and pause in the background. Stop rapid refresh for Needs Attention and show that compensation remains outstanding. The client never invokes a retry or submits a payment outcome. (FR-28–32, FR-37, FR-45–46, NFR-13)
 
+### Notifications Module
+
+| Method and path | Purpose, authorization, and input | Success and endpoint-specific errors | Traceability |
+|---|---|---|---|
+| `GET /me/notifications` | Player. List the current player's notifications. No inputs. Sort by creation time descending, then UUID ascending. | `200 Notification[]` with `id: UUID`, `type: activity_confirmed, activity_cancelled, or payment_failed`, `activity_id: UUID` and `created_at: UTC timestamp`. Common errors apply. | FR-33–35, FR-43, NFR-10, UC-08, ADR-001–002 |
+
+Confirmation and cancellation notify each enrolled player holding a place at the transition. Payment failure notifies the affected player when collection reaches Failed after the allowed retry. The list has no read or unread state. Activity context is available through the existing activity detail endpoint.
+
 ## Optional contracts
 
 | Priority | Feature and contract |
 |---|---|
-| Should | `GET /me/notifications`, player only, no inputs. `200` with own records newest first: `{id: UUID, type: activity_confirmed, activity_cancelled, or payment_failed, activity_id: UUID, created_at: timestamp}`. Common errors apply. Add persistence only with the feature. (FR-33–35, FR-43, UC-08) |
 | Should | `GET /me/venue/activities`, manager only, no inputs. `200 Activity[]` for the assigned venue, sorted by start and UUID; `403 VENUE_ACCESS_DENIED` for invalid assignment. (FR-04, FR-36, NFR-11, UC-09) |
 | Should | Login can return `429 LOGIN_RATE_LIMITED` with `Retry-After` under the approved account-and-source policy. Tracking persistence is deferred. (NFR-01, UC-03) |
 | Could | `PATCH /activities/{activity_id}`, assigned-venue manager only. Require a nonempty subset of publication fields; validate the merged schedule. `200 Activity`; `404 ACTIVITY_NOT_FOUND` outside scope; `409 ACTIVITY_ALREADY_ENROLLED` if any historical enrollment exists; `409 COURT_TIME_CONFLICT`; `422 VALIDATION_ERROR`. (FR-04, FR-11–12, NFR-11, UC-12) |

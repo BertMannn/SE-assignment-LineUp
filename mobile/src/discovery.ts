@@ -97,6 +97,11 @@ export class DiscoveryController {
     const page = this.view.page;
     if (!this.getSnapshot() || page.kind !== 'list' || page.result.kind !== 'ready' ||
         !page.result.data.some(activity => activity.id === id)) return;
+    this.openPublished(id);
+  }
+
+  openPublished(id: string) {
+    if (!this.access) return;
     this.view = { ...this.view, page: { kind: 'detail', id, result: { kind: 'loading' } } };
     void this.refresh();
   }

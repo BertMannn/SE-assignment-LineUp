@@ -62,6 +62,8 @@ async def test_cancel_pending_releases_place_and_keeps_history(quiet_api, reques
     assert (await cancel(quiet_api, request_join)).json() == result.json()
     assert snapshot(migrated_database)[3:] == ([], [], [])
     assert ledger_rows(migrated_database) == []
+    notifications = await quiet_api.get("/api/v1/me/notifications", headers=bearer(request_join.player))
+    assert notifications.json() == {"data": []}
 
 
 @pytest.mark.anyio

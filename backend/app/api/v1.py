@@ -4,6 +4,7 @@ from .activity import activity_details, discover_activities, publish_activity
 from .authentication import Success, login, me, register, require_player
 from .enrollment import EnrollmentResponse, cancel_enrollment, enrollment_detail, enrollment_history, join_activity
 from .errors import ErrorResponse, VersionedRoute
+from .notifications import notifications
 from .payment import list_payment_methods, register_payment_method
 from .venue import me_venue
 
@@ -64,6 +65,7 @@ router.put(
     },
 )(join_activity)
 router.get("/me/enrollments", responses=protected_errors)(enrollment_history)
+router.get("/me/notifications", responses=protected_errors)(notifications)
 router.get(
     "/me/enrollments/{enrollment_id}", responses={**discovery_errors, 404: {"model": ErrorResponse}},
 )(enrollment_detail)

@@ -1,6 +1,7 @@
 import { authMessages, type Account, type AuthApi, type Credentials } from './authApi.ts';
 import { DiscoveryController } from './discovery.ts';
 import type { DiscoveryApi, DiscoveryResult } from './discoveryApi.ts';
+import type { Notification, NotificationsApi } from './notificationsApi.ts';
 import type { SessionStorage, StoredSession } from './sessionStorage.ts';
 import type { Activity, Facilities, PublicationApi, PublicationInput, PublicationResult } from './publicationApi.ts';
 import { emptyPublicationEditor, failedPublicationEditor, type PublicationEditor } from './publicationForm.ts';
@@ -78,11 +79,13 @@ export class SessionController {
   private methodsAuthorityRechecked?: string;
   private readonly methodsApi?: PaymentMethodsApi;
   private readonly enrollment?: { controller: EnrollmentController; api: EnrollmentApi };
+  private readonly notificationsApi?: NotificationsApi;
   private enrollmentAuthorityRechecked?: string;
 
   constructor(api: AuthApi, storage: SessionStorage, clock: Clock = wallClock, publicationApi?: PublicationApi,
               discoveryApi?: DiscoveryApi, methodsApi?: PaymentMethodsApi,
-              enrollment?: { controller: EnrollmentController; api: EnrollmentApi }) {
+              enrollment?: { controller: EnrollmentController; api: EnrollmentApi },
+              notificationsApi?: NotificationsApi) {
     this.api = api;
     this.storage = storage;
     this.clock = clock;
@@ -90,9 +93,20 @@ export class SessionController {
     this.discoveryApi = discoveryApi;
     this.methodsApi = methodsApi;
     this.enrollment = enrollment;
+    this.notificationsApi = notificationsApi;
   }
 
   getSnapshot = (): SessionState => this.state;
+
+  loadNotifications = (signal: AbortSignal): Promise<DiscoveryResult<Notification[]>> => {
+    const state = this.state;
+    const stored = this.activeSession;
+    const api = this.notificationsApi;
+    if (state.kind !== 'authenticated' || state.account.role !== 'player' || !stored || !api) {
+      return Promise.resolve({ ok: false, reason: 'cancelled' });
+    }
+    return this.discover(state, signal, () => api.list(stored.token, signal));
+  };
 
   subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener);

@@ -11,6 +11,7 @@ from app.data_access.adjustments import (
 )
 from app.data_access.enrollments import count_held_places, read_held_enrollments
 from app.data_access.models import Activity, ConfirmationRun
+from app.data_access.notifications import record_notifications
 from app.data_access.payments import read_confirmation_cohort
 from app.modules.payment import (
     AdjustmentErrorCode, AdjustmentKind, AdjustmentRequest, AdjustmentResult, AdjustmentStateRejected, Payment,
@@ -23,7 +24,10 @@ logger = logging.getLogger(__name__)
 
 def release_expired_places(session: Session, activity: Activity, checked_at: datetime) -> None:
     held = read_held_enrollments(session, activity.id)
+    previous_state = activity.confirmation_state
     close_expired_activity(activity)
+    if previous_state != activity.confirmation_state:
+        record_notifications(session, (enrollment.id for enrollment in held), "activity_cancelled", checked_at)
     for enrollment in held:
         enrollment.participation_state = "cancelled_by_activity"
         enrollment.ended_at = checked_at

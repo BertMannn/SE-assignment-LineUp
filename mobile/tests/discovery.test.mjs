@@ -346,6 +346,29 @@ test('combined filter changes, clearing and refresh ignore superseded results', 
   assert.equal(h.view().page.result.data[0].id, secondId);
 });
 
+test('notification links open unavailable details and preserve the applied Discover filters', async () => {
+  const h = harness();
+  const discovery = h.controller.discovery;
+  await h.controller.restore();
+  discovery.editFilter('location', 'Odense');
+  discovery.applyFilters();
+  h.calls[1].resolve(ok([]));
+  await settle();
+  discovery.setFocused(false);
+  discovery.openPublished(id);
+  assert.equal(h.calls.length, 2);
+  discovery.setFocused(true);
+  assert.equal(h.calls[2].key, id);
+  h.calls[2].resolve(ok(activity({
+    confirmation_status: 'cancelled', enrollment_availability: 'cancelled',
+  })));
+  await settle();
+  assert.equal(discoveryDetails(h.view().page.result.data).joinDisabled, true);
+  discovery.back();
+  assert.equal(h.calls[3].kind, 'list');
+  assert.equal(h.calls[3].key.location, 'Odense');
+});
+
 test('details use a new request and back reloads the original filter after a stale result closes', async () => {
   const h = harness();
   const discovery = h.controller.discovery;

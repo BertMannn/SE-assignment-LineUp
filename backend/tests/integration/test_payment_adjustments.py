@@ -50,20 +50,21 @@ def adjustment_values(attempt_id, **changes):
 
 def test_adjustment_migration_round_trip_preserves_domain_and_provider_history(postgres_engine, alembic_config):
     previous_revision = "0005_sim_provider_ledger"
+    revision = "0006_payment_adjustments"
     with postgres_engine.connect() as connection, connection.begin() as transaction:
         alembic_config.attributes["connection"] = connection
         command.upgrade(alembic_config, previous_revision)
         attempt_id = seed_charge_history(connection)
         original = {
             table: connection.execute(select(table).order_by(*table.primary_key.columns)).all()
-            for table in Base.metadata.sorted_tables if table is not ADJUSTMENTS
+            for table in Base.metadata.sorted_tables if table.name in inspect(connection).get_table_names()
         }
         schema = set(inspect(connection).get_table_names())
-        command.upgrade(alembic_config, "head")
+        command.upgrade(alembic_config, revision)
         connection.execute(ADJUSTMENTS.insert(), adjustment_values(attempt_id))
         for operation, target, expected in (
             (command.downgrade, previous_revision, schema),
-            (command.upgrade, "head", schema | {ADJUSTMENTS.name}),
+            (command.upgrade, revision, schema | {ADJUSTMENTS.name}),
         ):
             operation(alembic_config, target)
             assert set(inspect(connection).get_table_names()) == expected

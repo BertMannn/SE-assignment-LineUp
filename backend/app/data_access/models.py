@@ -193,6 +193,22 @@ class Enrollment(Base):
     ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
+class Notification(Base):
+    __tablename__ = "notifications"
+    __table_args__ = (
+        CheckConstraint(
+            "type IN ('activity_confirmed', 'activity_cancelled', 'payment_failed')",
+            name="ck_notifications_type",
+        ),
+        UniqueConstraint("enrollment_id", "type", name="uq_notifications_enrollment_type"),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    enrollment_id: Mapped[UUID] = mapped_column(ForeignKey("enrollments.id"))
+    type: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
 class ConfirmationRun(Base):
     __tablename__ = "confirmation_runs"
     __table_args__ = (

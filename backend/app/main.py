@@ -13,6 +13,7 @@ from .enrollment.recovery import EnrollmentRecovery
 from .enrollment.service import EnrollmentAdmission, EnrollmentCancellation, EnrollmentStatus
 from .integrations.payment_provider import SimulatedPaymentProvider
 from .modules.deadline_scheduler import bound_recovery_transactions, schedule_recovery
+from .modules.notifications import Notifications
 from .modules.payment import Payment
 from .modules.publication import ActivityPublication
 from .venue.service import VenueAccess
@@ -30,6 +31,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.enrollment_status = None
     app.state.enrollment_cancellation = None
     app.state.payment = None
+    app.state.notifications = None
     engine = None
     try:
         async with AsyncExitStack() as tasks:
@@ -49,6 +51,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
                 app.state.enrollment_status = EnrollmentStatus(sessions)
                 app.state.enrollment_cancellation = EnrollmentCancellation(sessions)
                 app.state.payment = Payment(sessions, SimulatedPaymentProvider(sessions))
+                app.state.notifications = Notifications(sessions)
 
                 recovery_sessions = create_session_factory(engine)
                 bound_recovery_transactions(recovery_sessions)
@@ -59,6 +62,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         if engine is not None:
             engine.dispose()
         del app.state.payment
+        del app.state.notifications
         del app.state.enrollment_cancellation
         del app.state.enrollment_status
         del app.state.enrollment_admission

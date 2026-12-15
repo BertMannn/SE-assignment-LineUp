@@ -512,6 +512,9 @@ async def test_recover_unknown_late_charge_with_same_key_after_enrollment_cutoff
     in_flight = await detail(quiet_api, join)
     assert in_flight["cancellation_allowed"]
     assert in_flight["payment"] == {"status": "processing", "adjustment": None}
+    notifications = "/api/v1/me/notifications"
+    headers = bearer(join.player)
+    assert (await quiet_api.get(notifications, headers=headers)).json() == {"data": []}
 
     with postgres_sessions.begin() as session:
         activity = session.get_one(Activity, join.activity)
@@ -526,6 +529,7 @@ async def test_recover_unknown_late_charge_with_same_key_after_enrollment_cutoff
     replay = await put(quiet_api, join)
     assert replay.status_code == 200 and replay.json()["data"]["payment"]["status"] == "successful"
     assert replay.json()["data"]["activity"]["enrollment_availability"] == "closed"
+    assert (await quiet_api.get(notifications, headers=headers)).json() == {"data": []}
 
 
 async def test_ready_late_join_and_its_additional_attempt_collect_after_cutoff(
@@ -605,6 +609,9 @@ async def test_late_join_terminal_outcome_rollback_replays_without_a_third_attem
     keys = assert_late_workflow(postgres_sessions, join, "declined", "in_flight")
     assert {row.operation_key for row in ledger_rows(migrated_database)} == set(keys)
     assert (await detail(quiet_api, join))["participation_status"] == "holding_place"
+    notifications = "/api/v1/me/notifications"
+    headers = bearer(join.player)
+    assert (await quiet_api.get(notifications, headers=headers)).json() == {"data": []}
     recovery_service(postgres_sessions).run_pass()
     result = await detail(quiet_api, join)
     assert result["participation_status"] == "removed_for_payment_failure"
@@ -612,6 +619,18 @@ async def test_late_join_terminal_outcome_rollback_replays_without_a_third_attem
     assert result["activity"]["participant_count"] == 0
     assert assert_late_workflow(postgres_sessions, join, "declined", "declined") == keys
     assert len(ledger_rows(migrated_database)) == 2
+    first, = (await quiet_api.get(notifications, headers=headers)).json()["data"]
+    assert first["type"] == "payment_failed"
+    assert first["activity_id"] == str(join.activity)
+
+    rejoin = replace(join, identity=uuid4())
+    assert (await put(quiet_api, rejoin)).status_code == 201
+    new_key, = assert_late_workflow(postgres_sessions, rejoin, "ready")
+    workflow.collect(join.activity, UUID(new_key.split(":")[1]))
+    second, previous = (await quiet_api.get(notifications, headers=headers)).json()["data"]
+    assert previous == first
+    assert second["id"] != first["id"]
+    assert (second["type"], second["activity_id"]) == ("payment_failed", first["activity_id"])
 
 
 @pytest.mark.parametrize("stage", ["equality", "lock_wait"])
