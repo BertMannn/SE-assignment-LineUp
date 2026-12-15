@@ -38,12 +38,16 @@ export function fullCapacityRow(activity: Activity): readonly [string, string] |
   if (activity.remaining_capacity <= 0) return ['Capacity', 'Full'];
 }
 
-function copenhagen(value: string): string {
+export function activityTime(value: string): string {
   try {
     return formatCopenhagenTimestamp(value);
   } catch {
     return 'Copenhagen time unavailable';
   }
+}
+
+export function enrollmentAvailabilityLabel(status: EnrollmentAvailability): string {
+  return enrollment[status].label;
 }
 
 export function discoveryCard(activity: Activity) {
@@ -52,7 +56,7 @@ export function discoveryCard(activity: Activity) {
     venue: activity.venue.name,
     location: activity.venue.location,
     court: `${activity.court.label} (${activity.court.kind})`,
-    start: copenhagen(activity.starts_at),
+    start: activityTime(activity.starts_at),
     price: formatPrice(activity.price_minor),
     participants: `${activity.participant_count} / ${activity.maximum_participants}`,
     confirmation: confirmations[activity.confirmation_status],
@@ -65,9 +69,9 @@ export function discoveryDetails(activity: Activity) {
   const capacity = fullCapacityRow(activity);
   const rows = [
     ['Venue', card.venue], ['Location', card.location], ['Court or field', card.court],
-    ['Start', card.start], ['End', copenhagen(activity.ends_at)],
-    ['Enrollment deadline', copenhagen(activity.enrollment_deadline_at)],
-    ['Cancellation deadline', copenhagen(activity.cancellation_deadline_at)],
+    ['Start', card.start], ['End', activityTime(activity.ends_at)],
+    ['Enrollment deadline', activityTime(activity.enrollment_deadline_at)],
+    ['Cancellation deadline', activityTime(activity.cancellation_deadline_at)],
     ['Minimum required participants', String(activity.minimum_participants)],
     ['Maximum participant capacity', String(activity.maximum_participants)],
     ['Current participant count', String(activity.participant_count)],

@@ -3,7 +3,7 @@ from contextlib import AsyncExitStack, asynccontextmanager
 
 from fastapi import FastAPI
 
-from .activity.service import ActivityDiscovery
+from .activity.service import ActivityDiscovery, ActivityMonitoring
 from .api.v1 import router as v1_router
 from .authentication.service import Authentication
 from .authentication.tokens import AccessTokens
@@ -26,6 +26,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.authentication = None
     app.state.venue_access = None
     app.state.activity_discovery = None
+    app.state.activity_monitoring = None
     app.state.activity_publication = None
     app.state.enrollment_admission = None
     app.state.enrollment_status = None
@@ -46,6 +47,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
                 app.state.authentication = Authentication(sessions, tokens)
                 app.state.venue_access = VenueAccess(sessions)
                 app.state.activity_discovery = ActivityDiscovery(sessions)
+                app.state.activity_monitoring = ActivityMonitoring(sessions)
                 app.state.activity_publication = ActivityPublication(sessions)
                 app.state.enrollment_admission = EnrollmentAdmission(sessions)
                 app.state.enrollment_status = EnrollmentStatus(sessions)
@@ -68,6 +70,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         del app.state.enrollment_admission
         del app.state.activity_publication
         del app.state.activity_discovery
+        del app.state.activity_monitoring
         del app.state.venue_access
         del app.state.authentication
         del app.state.settings

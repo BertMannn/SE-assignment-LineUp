@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import { createPublicationApi, publicationFields, timestampFields } from '../src/publicationApi.ts';
 import { copenhagenOptions, emptyPublicationEditor, formatPrice, minorUnits, validateDraft } from '../src/publicationForm.ts';
 import { SessionController, navigationFor } from '../src/session.ts';
+import { venueActivityCard, venueMonitoringMessage } from '../src/venueMonitoring.ts';
 
 const origin = 'https://lineup.example.test:8445';
 const token = 'test.header.signature';
@@ -190,6 +191,98 @@ function session(publicationApi, initialAccount = account) {
 }
 
 const reviewing = { phase: 'review', draft, review: input, errors: {} };
+
+test('venue monitoring validates the public response and represents loading, empty and refreshed results', async () => {
+  const calls = [];
+  const replies = [response(200, { data: [] }), response(503, error('TEMPORARILY_UNAVAILABLE')),
+    response(200, { data: [activity] }), response(200, { data: [{ ...activity, provider_reference: 'private' }] })];
+  const api = createPublicationApi(origin, async (url, options) => {
+    calls.push({ url, options });
+    return replies.shift();
+  });
+  const load = () => api.activities(token, new AbortController().signal);
+  assert.match(venueMonitoringMessage(), /Loading/);
+  assert.match(venueMonitoringMessage(await load()), /no published activities/);
+  assert.match(venueMonitoringMessage(await load()), /temporarily unavailable/);
+  assert.deepEqual(await load(), ok([activity]));
+  assert.deepEqual(await load(), rejected('unexpected'));
+  assert.equal(calls.length, 4);
+  assert.ok(calls.every(({ url, options }) => url === origin + '/api/v1/me/venue/activities' &&
+    options.method === 'GET' && options.headers.Authorization === `Bearer ${token}`));
+});
+
+test('venue activity cards show Copenhagen schedule and distinct capacity, confirmation and availability', () => {
+  for (const [confirmation_status, enrollment_availability, confirmation, availability] of [
+    ['pending', 'available', 'Pending', 'Available'],
+    ['confirmed', 'full', 'Confirmed', 'Full'],
+    ['confirmed', 'closed', 'Confirmed', 'Closed'],
+    ['payment_processing', 'payment_processing', 'Payment processing', 'Payment processing'],
+    ['cancelled', 'cancelled', 'Cancelled', 'Cancelled'],
+  ]) {
+    const card = venueActivityCard({
+      ...activity, confirmation_status, enrollment_availability, participant_count: 8, remaining_capacity: 0,
+    });
+    assert.equal(card.confirmation, confirmation);
+    assert.equal(card.availability, availability);
+    assert.equal(card.participants, '8 / 8');
+    assert.equal(card.minimum, 4);
+    assert.match(card.start, /^2026-12-12 23:30/);
+    assert.match(card.end, /^2026-12-13 00:30/);
+  }
+});
+
+test('manager monitoring ignores stale refreshes and accounts without disturbing an active publication editor', async () => {
+  const pending = [];
+  const feature = session({
+    venue: async () => ok(facilities),
+    activities: () => { const task = deferred(); pending.push(task); return task.promise; },
+  });
+  const { controller } = feature;
+  const request = () => new AbortController();
+  await controller.restore();
+  await controller.loadVenue();
+  enterEditor(controller);
+  const old = request();
+  const stale = controller.loadVenueActivities(old.signal);
+  old.abort();
+  const fresh = controller.loadVenueActivities(request().signal);
+  pending[1].resolve(ok([activity]));
+  pending[0].resolve(ok([]));
+  assert.deepEqual(await stale, rejected('cancelled'));
+  assert.deepEqual(await fresh, ok([activity]));
+  assert.deepEqual(controller.getPublicationEditor(), reviewing);
+  const previous = controller.loadVenueActivities(request().signal);
+  feature.setAccount({ ...account, id: otherVenue.id, role: 'player', authorized_venue_id: null });
+  await controller.restore();
+  pending[2].resolve(ok([activity]));
+  assert.deepEqual(await previous, rejected('cancelled'));
+  assert.deepEqual(await controller.loadVenueActivities(request().signal), rejected('role-forbidden'));
+  assert.equal(pending.length, 3);
+});
+
+test('manager monitoring rejects a changed venue and discards requests superseded by sign-out', async () => {
+  const pending = [];
+  const reassignedActivity = { ...activity, venue: otherVenue };
+  const feature = session({
+    activities: () => { const task = deferred(); pending.push(task); return task.promise; },
+  });
+  const { controller } = feature;
+  const load = () => controller.loadVenueActivities(new AbortController().signal);
+  await controller.restore();
+  const staleAssignment = load();
+  feature.setAccount({ ...account, authorized_venue_id: otherVenue.id });
+  pending[0].resolve(ok([reassignedActivity]));
+  assert.deepEqual(await staleAssignment, rejected('assignment-changed'));
+  assert.equal(controller.getSnapshot().account.authorized_venue_id, otherVenue.id);
+  const revalidated = load();
+  pending[1].resolve(ok([reassignedActivity]));
+  assert.deepEqual(await revalidated, ok([reassignedActivity]));
+  const beforeSignOut = load();
+  await controller.logout();
+  pending[2].resolve(ok([reassignedActivity]));
+  assert.deepEqual(await beforeSignOut, rejected('cancelled'));
+  assert.deepEqual(await load(), rejected('role-forbidden'));
+});
 
 function enterEditor(controller, view = reviewing) {
   controller.changePublicationEditor(controller.getSnapshot(), () => view);

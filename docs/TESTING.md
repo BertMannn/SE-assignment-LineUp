@@ -278,4 +278,18 @@ The pinned disposable backend gate passed **865 tests**, including **613 Postgre
 
 Final review passed **9 focused PostgreSQL cases** and **21 focused mobile cases**. The regressions cover unknown late-join outcomes, terminal failure after rollback and recovery, a second terminal failure after deliberate re-enrollment, confirmation after a failed cohort, player-initiated cancellation, migration downgrade and re-upgrade with an existing enrollment, and navigation to a cancelled activity from Notifications. Production code did not change during the review. Final inventory is **866 backend tests**, including **614 PostgreSQL cases**, and **118 mobile tests**. Fresh hosted backend and mobile CI are mandatory before merge.
 
+### P9.04 venue monitoring
+
+| Trace | Evidence |
+|---|---|
+| FR-04, NFR-11, UC-09 | API cases exercise unauthenticated and Player rejection, two Managers assigned to different venues, empty results, reassignment, role changes, and account deletion with an existing token. |
+| FR-36, ADR-001–002 | The monitoring read shares the public Activity projection and held-place availability calculation. PostgreSQL cases exercise all confirmation and enrollment availability states, public fields, historical inclusion, ordering, and held-place release. A concurrent writer changes both the Manager's assignment and a held enrollment immediately after the read statement. The response retains the original scope and count, and subsequent reads see the changes. |
+| FR-36, UC-09 | Mobile cases cover transport and response validation, loading and empty labels, refresh and errors, Copenhagen times, capacity and status labels, rejected stale responses, Player isolation and preservation of the publication editor. |
+
+The pinned disposable backend gate passed all **869 tests**, including **617 PostgreSQL cases**, with warnings treated as errors and zero skips. The mobile gate passed all **121 tests**, TypeScript, online Expo compatibility, and both iOS and Android Hermes exports.
+
+The final review passed **5 focused PostgreSQL cases** and **27 focused mobile cases**. The regressions verify exact-cutoff precedence over Full and Payment Processing, exclusion of every terminal participation state, visibility immediately after publication, and rejection of obsolete mobile responses on reassignment and sign-out. The final inventory is **870 backend tests**, including **618 PostgreSQL cases**, and **122 mobile tests**. The review updated tests and documentation.
+
+Physical iOS and Android verification remains outstanding for the consolidated Phase 9 walkthrough. Verify monitoring from Venue over trusted HTTPS using different Manager assignments and a Player account. Check refresh after an enrollment changes, foreground revalidation and the existing publication flow. Fresh hosted backend and mobile CI are required before merge.
+
 Physical iOS and Android verification is outstanding for the consolidated Phase 9 walkthrough. From a Player account, open Notifications, refresh after each approved event, verify that activity details open, and check that switching accounts replaces the list. Verify that a Venue Manager has no Notifications entry.

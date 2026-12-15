@@ -4,6 +4,7 @@ import type { DiscoveryApi, DiscoveryResult } from './discoveryApi.ts';
 import type { Notification, NotificationsApi } from './notificationsApi.ts';
 import type { SessionStorage, StoredSession } from './sessionStorage.ts';
 import type { Activity, Facilities, PublicationApi, PublicationInput, PublicationResult } from './publicationApi.ts';
+import type { Activity as PublicActivity } from './activityApi.ts';
 import { emptyPublicationEditor, failedPublicationEditor, type PublicationEditor } from './publicationForm.ts';
 import { PaymentMethodsController } from './paymentMethods.ts';
 import type { MethodResult, PaymentMethodsApi } from './paymentMethodsApi.ts';
@@ -427,6 +428,19 @@ export class SessionController {
       this.notify();
       return result;
     }
+    const reason = result.ok ? 'assignment-changed' : result.reason;
+    await this.publicationAuthFailure(reason, authority.key);
+    return { ok: false, reason };
+  }
+
+  async loadVenueActivities(signal: AbortSignal): Promise<PublicationResult<PublicActivity[]>> {
+    const snapshot = this.state;
+    const authority = this.managerAuthority();
+    if (signal.aborted) return { ok: false, reason: 'cancelled' };
+    if (!authority || !this.activeSession || !this.publicationApi) return { ok: false, reason: 'role-forbidden' };
+    const result = await this.publicationApi.activities(this.activeSession.token, signal);
+    if (this.state !== snapshot || signal.aborted) return { ok: false, reason: 'cancelled' };
+    if (result.ok && result.data.every(activity => activity.venue.id === authority.venueId)) return result;
     const reason = result.ok ? 'assignment-changed' : result.reason;
     await this.publicationAuthFailure(reason, authority.key);
     return { ok: false, reason };

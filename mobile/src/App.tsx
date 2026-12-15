@@ -23,7 +23,7 @@ import { createEnrollmentApi, type JoinIntent } from './enrollmentApi';
 import { EnrollmentController } from './enrollments';
 import { createEnrollmentStorage } from './enrollmentStorage';
 import { probeHealth, type HealthResult } from './health';
-import { ManagerVenue } from './ManagerVenue';
+import { ManagerVenue, VenueActivities } from './ManagerVenue';
 import { createNotificationsApi, notificationText, type Notification } from './notificationsApi';
 import { PlayerDiscovery } from './PlayerDiscovery';
 import { JoinActivity, MyGames } from './PlayerEnrollments';
@@ -49,7 +49,7 @@ const controller = new SessionController(
   createPaymentMethodsApi(origin, fetch), { controller: enrollments, api: createEnrollmentApi(origin, fetch) },
   createNotificationsApi(origin, fetch),
 );
-type Tab = 'home' | 'account' | 'health' | 'methods' | 'games' | 'notifications';
+type Tab = 'home' | 'account' | 'health' | 'methods' | 'games' | 'notifications' | 'venue-activities';
 
 function healthMessage(result: HealthResult): string {
   switch (result.kind) {
@@ -85,10 +85,12 @@ export default function App() {
   if (role) tabs.push({ id: 'account', label: 'Account' });
   tabs.push({ id: 'health', label: 'Backend health' });
   const playerTab = tab === 'methods' || tab === 'games' || tab === 'notifications';
-  const selectedTab = (tab === 'account' && !role) || (playerTab && role !== 'player') ? 'home' : tab;
+  const selectedTab = (tab === 'account' && !role) || (playerTab && role !== 'player') ||
+    (tab === 'venue-activities' && role !== 'venue_manager') ? 'home' : tab;
   const selectedTabRef = useRef(selectedTab);
   selectedTabRef.current = selectedTab;
-  const navigationTab = selectedTab === 'methods' || selectedTab === 'notifications' ? 'account' : selectedTab;
+  const navigationTab = selectedTab === 'methods' || selectedTab === 'notifications' ? 'account'
+    : selectedTab === 'venue-activities' ? 'home' : selectedTab;
   const submitting = state.kind === 'authenticating';
   const discoveryPage = discovery?.page.kind === 'detail' ? discovery.page.id : discovery?.page.kind;
 
@@ -132,10 +134,13 @@ export default function App() {
 
   useEffect(() => {
     if (playerTab && (state.kind === 'unauthenticated' || role === 'venue_manager')) setTab('home');
-  }, [playerTab, role, state.kind]);
+    if (tab === 'venue-activities' && (state.kind === 'unauthenticated' || role === 'player')) setTab('home');
+  }, [tab, playerTab, role, state.kind]);
 
   useEffect(() => {
-    if (selectedTab === 'notifications') scroll.current?.scrollTo({ y: 0, animated: false });
+    if (selectedTab === 'notifications' || selectedTab === 'venue-activities') {
+      scroll.current?.scrollTo({ y: 0, animated: false });
+    }
   }, [selectedTab]);
 
   useEffect(() => {
@@ -198,6 +203,9 @@ export default function App() {
           </View>
         );
       case 'authenticated':
+        if (selectedTab === 'venue-activities') return foreground &&
+          <VenueActivities key={`${state.account.id}:${state.account.authorized_venue_id}`}
+            controller={controller} session={state} back={() => setTab('home')} />;
         if (selectedTab === 'notifications') return foreground && <PlayerNotifications key={state.account.id}
           back={() => setTab('account')}
           open={id => {
@@ -247,7 +255,7 @@ export default function App() {
             {state.kind === 'authenticated' && role === 'venue_manager' && (
               <View style={selectedTab !== 'home' && styles.hidden}>
                 <ManagerVenue key={`${state.account.id}:${state.account.authorized_venue_id}`}
-                  controller={controller} session={state} />
+                  controller={controller} session={state} monitor={() => setTab('venue-activities')} />
               </View>
             )}
           </ScrollView>

@@ -60,6 +60,11 @@ export function createPublicationApi(origin: string | undefined, fetch: Request,
     venue(token: string, signal?: AbortSignal): Promise<PublicationResult<Facilities>> {
       return send('/api/v1/me/venue', 200, isFacilities, classify, { token, signal });
     },
+    activities(token: string, signal: AbortSignal): Promise<PublicationResult<PublicActivity[]>> {
+      return send('/api/v1/me/venue/activities', 200, (value): value is PublicActivity[] =>
+        Array.isArray(value) && value.every(isActivity) &&
+        new Set(value.map(activity => activity.id)).size === value.length, classify, { token, signal });
+    },
     async publish(token: string, input: PublicationInput, venueId: string, signal?: AbortSignal): Promise<PublicationResult<Activity>> {
       if (signal?.aborted) return { ok: false, reason: 'cancelled' };
       const body = Object.fromEntries(publicationFields.map(field => [field, input[field]]));
