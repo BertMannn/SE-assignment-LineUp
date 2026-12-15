@@ -13,11 +13,13 @@ Start and migrate the stack using the [README](../README.md#2-start-the-stack-an
 For Caddy configuration and API-container liveness diagnostics, run:
 
 ```powershell
+docker compose config --quiet
+docker compose ps
 docker compose exec -T caddy caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
 docker compose exec -T api python -c "from urllib.request import urlopen; response = urlopen('http://127.0.0.1:8000/health', timeout=2); print(response.status, response.read().decode())"
 ```
 
-## Export the public CA and verify from Windows
+## Export the public CA
 
 Copy the one public root certificate into the Git-ignored certificate directory. The private key remains in Caddy's `/data` volume.
 
@@ -25,6 +27,10 @@ Copy the one public root certificate into the Git-ignored certificate directory.
 New-Item -ItemType Directory -Force infra/certs | Out-Null
 docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt infra/certs/lineup-local-ca.crt
 ```
+
+## Export the public CA and verify from Windows
+
+Use the [exported public CA](#export-the-public-ca) for the optional Windows probe.
 
 Replace the values below with the certificate identity and Windows LAN IPv4 from the setup. Run the request with the project's Python 3.12. It loads the exported CA for this request and verifies the URL identity. Expect HTTP 200 and exactly `{"status":"ok"}`. For a DNS name, ensure it resolves to the LAN address on Windows.
 
@@ -61,20 +67,24 @@ $lineupOpenSsl = 'C:/Program Files/Git/usr/bin/openssl.exe'
 
 ## Prepare the iPhone for Expo Go
 
-1. Convert the exported public root to DER and compute its fingerprint. Run these commands from the repository root in PowerShell:
+1. [Export the public root](#export-the-public-ca), convert it to DER, and compute its fingerprint. Run these commands from the repository root in PowerShell:
 
    ```powershell
    py -3.12 -c "from pathlib import Path; import ssl; p = Path('infra/certs/lineup-local-ca.crt'); p.with_suffix('.cer').write_bytes(ssl.PEM_cert_to_DER_cert(p.read_text()))"
    Get-FileHash infra/certs/lineup-local-ca.cer -Algorithm SHA256
    ```
 
-   Transfer only the public `.cer` using a private method you control. Compare the transferred file's SHA-256 with the host's DER fingerprint before installation. [Fingerprint comparison](EXPO_HTTPS_VERIFICATION.md#controlled-iphone-check)
+   An existing trusted profile can normally be reused if its root fingerprint matches. For a new installation, transfer only the public `.cer` using a private method you control. Compare the transferred file's SHA-256 with the host's DER fingerprint before installation. [Fingerprint comparison](EXPO_HTTPS_VERIFICATION.md#controlled-iphone-check)
 2. On the iPhone, open the certificate. Open **Profile Downloaded** in Settings or select the downloaded profile under **Settings → General → VPN & Device Management**. Tap **Install** and follow the prompts. Then go to **Settings → General → About → Certificate Trust Settings** and enable full trust for the imported root.
-3. Set `EXPO_PUBLIC_API_BASE_URL` in ignored `mobile/.env` to `https://<LOCAL_TLS_HOST>:8443`, using the exact address or hostname in the certificate. Reload LineUp and check **Backend health**. The planned Android fallback, if Expo Go cannot trust the local CA, is an Android development build with a debug-only CA trust configuration. [Mobile setup](MOBILE_SETUP.md) · [Apple certificate trust](https://support.apple.com/en-ie/102390) · [Android debug-only trust settings](https://developer.android.com/privacy-and-security/security-config#DebugOverrides)
+3. Reopen Expo Go after changing certificate trust. Use **Backend health** to check HTTPS reachability. If Expo Go on Android cannot trust the local CA, the planned fallback is a development build with a debug-only CA trust configuration. [Mobile setup](MOBILE_SETUP.md) · [Apple certificate trust](https://support.apple.com/en-ie/102390) · [Android debug-only trust settings](https://developer.android.com/privacy-and-security/security-config#DebugOverrides)
 
 P2.07 successfully verified trusted Expo HTTPS on a physical iPhone 17 on December 4, 2026. Expo Go also rejected the connection with full trust disabled. P2.09 reproduced trusted HTTPS from a fresh clone with its own local CA. [P2.07 device evidence](EXPO_HTTPS_VERIFICATION.md#expo-go-evidence)
 
 Full trust allows the iPhone to accept TLS certificates issued by that CA for other hostnames, including outside LineUp. Enable it only for the public root exported from your own development stack. When testing ends or the CA is replaced, turn off full trust for that root under **Settings → General → About → Certificate Trust Settings**. Then go to **Settings → General → VPN & Device Management**, select the LineUp development certificate profile you installed, and tap **Remove Profile** or **Delete Profile**. [Apple certificate trust](https://support.apple.com/en-ie/102390) · [Apple profile removal](https://support.apple.com/en-gb/guide/personal-safety/ips327569a75/web)
+
+### Recover iPhone certificate trust
+
+If iOS still rejects HTTPS with a matching CA fingerprint and full trust enabled, remove the affected LineUp profile under **Settings → General → VPN & Device Management**. [Reinstall the verified public certificate and enable full trust](#prepare-the-iphone-for-expo-go), then reopen Expo Go and retry. Keep TLS verification enabled and the private key in Caddy's volume.
 
 ## Address changes and persistent storage
 

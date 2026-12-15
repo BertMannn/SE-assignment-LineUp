@@ -4,7 +4,10 @@ LineUp checks for a saved session, then opens Sign in or the current account's r
 
 ## Open in Expo Go
 
-Follow the [README](../README.md#3-trust-https-and-sign-in) to start Expo Go and verify an authenticated session. If Expo Go requests authentication, run `node node_modules/expo/bin/cli login` from `mobile/` and use the same Expo account on the device. Record the device OS and Expo Go version when testing.
+Follow the [README](../README.md#3-trust-https-and-sign-in) to start Expo Go and verify an authenticated session. For online startup, if Expo Go requests authentication, run `node node_modules/expo/bin/cli login` from `mobile/` and use the same Expo account on the device. Record the device OS and Expo Go version when testing.
+
+- If an online manifest request fails because Expo services are unreachable, restart Metro using [offline mode](../README.md#3-trust-https-and-sign-in).
+- If `npm ci --engine-strict` reports a version mismatch, check `node --version` and `npm --version` in the same terminal. Put the [pinned versions](TOOLCHAIN.md#runtime-versions) on PATH and retry.
 
 ## Verify the health screen
 
